@@ -50,13 +50,9 @@ This section describes the organisational readiness required before installing D
 
 The following conditions must be met:
 
-- organisation accreditations submitted and required agreements signed with Data Sharing Mechanism (DSM)  
 - organisation registration application verified and approved by DSM
 - DPN Connection ID / Client ID received from DSM
-- DSI participant users created in DSM
 - Certificate issued and signed by the DSI Signing Authority via the DSM
-- Credentials issued and stored securely in vault or equivalent secure location
-- Organisation has accepted the **Techincal Sharing Agreement (TSA)**  
 
 ---
 ## Software Prerequisites
