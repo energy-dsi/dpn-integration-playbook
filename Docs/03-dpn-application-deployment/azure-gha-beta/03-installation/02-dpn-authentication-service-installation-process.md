@@ -36,7 +36,7 @@ This installation page is a quick-reference summary that points to that guide.
 
 ## Overview
 
-Keycloak is deployed with the `dpn-gha-keycloak-cd.yaml` GitHub Actions workflow (display name **DPN CD - Keycloak**), into `ns-dpn-01` over **standard one-way HTTPS** (`KC_HTTPS_CLIENT_AUTH=none`, `KC_HTTP_ENABLED=false`), reachable in-cluster and through an internal Azure Load Balancer only. Keycloak itself runs as a **StatefulSet** (one PersistentVolumeClaim per replica); its bundled PostgreSQL instance runs as a plain Deployment.
+Keycloak is deployed with the `dpn-gha-keycloak-cd.yaml` GitHub Actions workflow (display name **DPN CD - Keycloak**), into `ns-dpn-01` over **standard HTTPS/TLS 1.2+**. It is reachable only inside DPN cluster and through an internal Azure Load Balancer only. Keycloak itself runs as a **StatefulSet** (one PersistentVolumeClaim per replica) and its bundled with its own PostgreSQL instance.
 
 Unlike the source-built DPN components, this service does **not** build a custom image via a CI pipeline — it deploys stock upstream images (`keycloak/keycloak` and `postgres`), pulled via GHCR by default, so there is no separate CI stage to configure.
 
@@ -149,17 +149,25 @@ The Deploy job runs `charts/keycloak/scripts/configure-keycloak.sh` automaticall
 
 | Object | Purpose |
 |---|---|
-| `dpn-realm` realm | Session/audit settings (`ssoSessionIdleTimeout`, `ssoSessionMaxLifespan`, event retention), custom login theme and header branding (`KC_LOGIN_THEME`/`KC_DISPLAY_NAME_HTML`) |
-| `DPN-Client` (machine-to-machine) | Client-credentials-only client for service-to-service calls; realm roles mapped onto its service account |
-| `dpn-service-client` | Shared OIDC client used by every DPN UI — kafka-ui, the Federator Gateway's Job Runner dashboards directly; OpenSearch Dashboards/Jaeger/Perses/Portal via their `oauth2-proxy` sidecars |
-| Realm roles / groups | `dpnreader`/`dpn-readers`, `dpnadmin`/`dpn-admins`, and now **`dpnoperator`/`dpn-operators`** |
-
-The workflow does not look up any UI's LoadBalancer hostname/IP before running `configure-keycloak.sh` — every `KC_UI_HOST_*` variable is left at the script's own defaults, which point at each UI's in-cluster Service DNS name (e.g. `KC_UI_HOST_PORTAL` defaults to `dpn-observability.ns-dpn-health-01.svc.cluster.local:8443`). Browsers must be able to resolve these names; otherwise login fails with `Invalid parameter: redirect_uri` — confirm that the redirect URIs cover every deployed UI's actual address, and override the relevant `KC_UI_HOST_*` variables if not. `KC_ADMIN_PASSWORD` and `KC_SERVICE_CLIENT_SECRET` are read from Key Vault (`KEYCLOAK-ADMIN-PASSWORD` and `KC-SERVICE-CLIENT-SECRET` in `KEY_VAULT_NAME`).
+| `<realmName>` realm (default `dpn-realm`) | Realm-level settings: `ssoSessionIdleTimeout`, `ssoSessionMaxLifespan`, `rememberMe`, login theme, and event/audit toggles |
+| `DPN-Client` (machine-to-machine) | Client-credentials-only client for service-to-service calls; realm roles (`dpnreader`, `dpnadmin`, `dpnoperator`) mapped onto its service account |
+| Audit logging | `PUT /admin/realms/<realm>/events/config` — enables every event type reported by `/admin/serverinfo`, with configurable retention |
+| `dpn-service-client` (UI client) | Shared OIDC client used by every DPN UI behind `oauth2-proxy` (OpenSearch Dashboards, Jaeger, Perses, Portal) plus the native-OIDC Kafka UI; carries the audience/realm-roles/groups protocol mappers |
+| Groups (`dpn-admins`, `dpn-readers`, `dpn-operators`) | Each group carries one realm role, so access can be managed by group membership |
 
 Two things to confirm after every deploy:
 
 - The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the two Federator Gateway Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`).
 - `KC-SERVICE-CLIENT-SECRET` in this environment's Key Vault matches the secret value already configured on the consuming services' side — this is a manual, hand-kept-in-sync value, not sourced from a shared location.
+
+**Login theme.** The realm's login screen uses a custom theme, not stock Keycloak. The theme files live under `charts/keycloak/themes/dpn-portal/login/` (`theme.properties` and a CSS resource), get packaged into a ConfigMap by `templates/theme-configmap.yaml`, and are mounted into the Keycloak pod at `/opt/keycloak/themes/dpn-portal`. `configure-keycloak.sh` applies it to the realm via two more `KC_*` environment variables — same pattern as `KC_UI_HOST_*` above, each with a hardcoded script default and no per-environment override in the CD workflow today:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `KC_LOGIN_THEME` | `dpn-portal` | Login theme applied realm-wide (every UI's login screen) |
+| `KC_DISPLAY_NAME_HTML` | `<span class="dpn-kc-brand"><strong>DSI DPN Platform</strong></span>` | Realm header markup shown above the login form |
+
+Changing the branding therefore means either editing the theme files/CSS directly, or exporting a different `KC_LOGIN_THEME`/`KC_DISPLAY_NAME_HTML` value in the workflow step.
 
 To roll back or remove this service, use `dpn-gha-keycloak-rollback.yaml` (**DPN Rollback - Keycloak**) or `dpn-gha-keycloak-uninstall.yaml` (**DPN Uninstall - Keycloak**) with `cloud: azure` (both default to `aws`) — see [Rollback Procedures, Part 6](../04-rollback/04-rollback-procedures.md#part-6--dpn-authentication-service-rollback) and [Uninstall and Decommissioning, Part 6](../05-uninstall/05-uninstall-decommissioning.md#part-6--uninstall-dpn-authentication-service).
 
@@ -223,6 +231,10 @@ If a specific UI cannot complete login, or logout leaves the SSO session alive w
 Keycloak is a **StatefulSet**, not a Deployment (PostgreSQL remains a Deployment) — the workflow's rollout-status step checks each with its matching `kubectl rollout status <kind>/<name>` call. If you see `Error from server (NotFound): statefulsets.apps "dpn-keycloak" not found` (or the reverse, a `deployments.apps "dpn-keycloak" not found`), the workflow file and the deployed chart version have drifted out of sync — redeploy from the current chart, or confirm the workflow file in use matches the chart's resource kind.
 
 ---
+
+### Configure Realm, Client, Roles and Audit Logging Step Fails on First Deploy
+
+This workflow step can fail if it reaches Keycloak before the Service's endpoint has finished propagating. `configure-keycloak.sh` port-forwards to the Keycloak Service and polls `${KC_BASE_URL}/realms/master` for up to 60 seconds before authenticating; if it still fails, check the step's own workflow logs, or re-run the workflow — the script is idempotent, so re-running it is safe.
 
 ## Review Notes
 

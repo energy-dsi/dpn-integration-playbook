@@ -143,7 +143,7 @@ Go to **Actions → DPN CD - Data Pipelines → Run workflow** (`dpn-gha-data-pi
 
 | Input | Purpose | Values |
 |-----------|---------|--------|
-| `environment` | Target environment | `dev`, `test` (default `test`) |
+| `environment` | Target environment | `dev`, `test` (default `dev`) |
 | `cluster` | Target DPN cluster | `dpn01`, `dpn02` |
 | `cloud` | Target cloud | `azure` (the default is `aws` — change it) |
 | `configType` | Producer or consumer | `producer`, `consumer` |
@@ -280,8 +280,10 @@ helm rollback dpn-certificate-manager <rollbackRevision> -n <namespace>
 
 ```bash
 kubectl get pods -n <namespace>
-kubectl -n <namespace> exec <pod-name> -- ls /tls
+kubectl -n <namespace> logs -f deployment/dpn-certificate-manager | grep -i "keystore\|vault"
 ```
+
+The keystore/truststore are built in memory from Vault at start-up — there is no `/tls` mount or P12 file to inspect; a clean rollback shows no Vault authentication or keystore-build errors in the logs above.
 
 ---
 
@@ -436,7 +438,7 @@ Component-specific additions:
 
 | Component | Additional check |
 |-----------|----------------------|
-| Federator Certificate Manager / Vault | `kubectl -n <namespace> exec <pod-name> -- ls /tls` — confirm P12 keystore/truststore present |
+| Federator Certificate Manager / Vault | `kubectl -n <namespace> logs -f deployment/dpn-certificate-manager \| grep -i "keystore\|vault"` — confirm no keystore-build or Vault authentication errors (the keystore/truststore are built in memory, not on disk) |
 | Data Pipeline / Federator Gateway | Kafka UI — confirm topics and message flow |
 | File Scanning Service | Upload a clean test file and confirm it still lands in `dp-consumer-stage` post-rollback |
 | Health Monitoring Service | `kubectl get hpa -n ns-dpn-health-01` — confirm the OTEL Collector's HPA is healthy post-rollback |

@@ -54,14 +54,14 @@ All custom and third-party images are pulled from `ghcr.io/energy-dsi`. Even tho
 Create a GitHub Personal Access Token with `read:packages` scope, then create a Kubernetes secret from it (used during image pull):
 
 ```bash
-kubectl create secret docker-registry ghcr-pull-secret-new \
+kubectl create secret docker-registry ghcr-pull-secret \
      --docker-server=ghcr.io \
      --docker-username=<github-username-or-bot-account> \
      --docker-password=<GitHub PAT with read:packages scope> \
      -n ns-dpn-health-01
 ```
 
-The Azure values files under `charts/<chart>/values/azure/` (and the workflows' Azure-only test pods) reference this secret by the name `ghcr-pull-secret-new`, so keep that name (or update `imagePullSecrets` in those values files to match).
+The Azure values files under `charts/<chart>/values/azure/` (and the workflows' Azure-only test pods) reference this secret by the name `ghcr-pull-secret`, so keep that name (or update `imagePullSecrets` in those values files to match).
 
 See [Reference: Container Images Used](#reference-container-images-used) below for the full image list, and use `kubectl run ... --image=ghcr.io/energy-dsi/<image>:<version>` to verify pull capability if needed.
 
@@ -123,7 +123,7 @@ Confirm the config JSON used the **corrected** environment values for this run.
 
 ### Kafka/Zookeeper Image Pull Fails
 
-Confirm the `kafka.image.repository` / `zookeeper.image.repository` entries in `charts/kafka-stack/values/azure/<environment>-<cluster>.yaml` use a fully-resolved registry path like `ghcr.io/energy-dsi/dpn-kafka`, not a bare placeholder, and that the `ghcr-pull-secret-new` pull secret exists in `ns-dpn-health-01` (see [Step1a](#step1a-configure-ghcr-image-access)). `dpn-gha-kafka-cd.yaml` takes the image from this values file — the `ACR_NAME` / `BASE_REGISTRY` keys in `.github/config/azure/<environment>-<cluster>.json` are passed through to the workflows but are not used to build any image path.
+Confirm the `kafka.image.repository` / `zookeeper.image.repository` entries in `charts/kafka-stack/values/azure/<environment>-<cluster>.yaml` use a fully-resolved registry path like `ghcr.io/energy-dsi/dpn-kafka`, not a bare placeholder, and that the `ghcr-pull-secret` pull secret exists in `ns-dpn-health-01` (see [Step1a](#step1a-configure-ghcr-image-access)). `dpn-gha-kafka-cd.yaml` takes the image from this values file — the `ACR_NAME` / `BASE_REGISTRY` keys in `.github/config/azure/<environment>-<cluster>.json` are passed through to the workflows but are not used to build any image path.
 
 ### OTel Collector Metrics Never Show Up in Prometheus
 

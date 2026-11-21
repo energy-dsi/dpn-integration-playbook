@@ -23,10 +23,15 @@ This installation page is a quick-reference summary that points to that guide.
   - [Step2b. One-Time Vault AppRole Setup](#step2b-one-time-vault-approle-setup)
   - [Step2c. Execute CD Workflow](#step2c-execute-cd-workflow)
   - [Step2d. Verify CD Workflow](#step2d-verify-cd-workflow)
-- [Step3: Troubleshooting](#step3-troubleshooting)
+- [Step3: Reference Implementation - Demo Runner Server and Client](#step3-reference-implementation---demo-runner-server-and-client)
+  - [Step3a. Prerequisites](#step3a-prerequisites)
+  - [Step3b. Execute CD Workflow](#step3b-execute-cd-workflow)
+  - [Step3c. Verify Deployment](#step3c-verify-deployment)
+- [Step4: Troubleshooting](#step4-troubleshooting)
   - [Invalid Keystore/Truststore Password](#invalid-keystoretruststore-password)
   - [Pod CrashLoop on First Deploy — Empty Truststore Password](#pod-crashloop-on-first-deploy--empty-truststore-password)
   - [403 from the Backend](#403-from-the-backend)
+  - [403 OCSP certificate check failure](#403-ocsp-certificate-check-failure)
   - [HPA Not Scaling](#hpa-not-scaling)
 - [Reference: Container Images Used](#reference-container-images-used)
 - [Review Notes](#review-notes)
@@ -42,7 +47,7 @@ dpn-rest-federator-gateway/
 ├── .github/
 │   ├── workflows/
 │   │   ├── dpn-gha-rest-federator-cd.yaml                <- DPN CD - REST Federator Gateway
-│   │   └── dpn-gha-rest-federator-role-id-creation.yaml  <- DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)
+│   │   └── dpn-gha-rest-federator-role-id-creation.yaml  <- DPN CD - REST Federator Role ID Creation (Vault AppRole Setup)
 │   ├── actions/
 │   │   └── cloud-login/action.yml
 │   └── config/
@@ -106,7 +111,7 @@ kubectl create secret docker-registry ghcr-pull-secret \
 
 **Run this once per `<environment>-<cluster>` combination, before the first `dpn-gha-rest-federator-cd.yaml` run**, and again whenever the AppRole `secret-id` needs rotating.
 
-Go to **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup) → Run workflow** (`.github/workflows/dpn-gha-rest-federator-role-id-creation.yaml`), and supply:
+Go to **Actions → DPN CD - REST Federator Role ID Creation (Vault AppRole Setup) → Run workflow** (`.github/workflows/dpn-gha-rest-federator-role-id-creation.yaml`), and supply:
 
 | Input | Value |
 |-----------|-------|
@@ -122,7 +127,7 @@ Go to **Actions → DPN CD - REST Federator Gateway → Run workflow** (`.github
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws`, so select it explicitly) |
 | `imageTag` | The REST Federator Server image tag to deploy (required) |
@@ -146,7 +151,63 @@ To roll back one release (`dpn-redis`, `dpn-rest-federator`, `dpn-demo-runner-se
 
 ---
 
-## Step3: Troubleshooting
+## Step3: Reference Implementation - Demo Runner Server and Client
+
+The repository ships a self-contained example integration — the Demo Runner Server and Demo Runner Client — used to exercise the REST Federator Gateway end-to-end without needing a participant's own backend or consumer application. The sequence follows the asset registration specification, with paths prefixed `/api/v1/fmar` for consistency with the gateway's other routes.
+
+**Demo Runner Server** is a minimal backend that sits behind the gateway as the example "producer's backend". It terminates its own HTTPS directly from the shared `dpn-tls` Secret's keystore — it does **not** talk to Vault. It exposes an in-memory FMAR asset registration API and standard Kubernetes health probes.
+
+**Demo Runner Client** is a one-shot Kubernetes Job that imports the `rest-federator-client` library exactly as a real consumer integration would, and drives a six-step demo sequence against a producer's FMAR endpoints through the gateway:
+
+1. Query the asset before registration (expect not found)
+2. Register the asset (`POST`)
+3. Query the asset after registration (expect found)
+4. Register the same MPAN again (expect conflict)
+5. Call a path outside the product's allowed-path configuration (expect rejection — demonstrates the gateway's own enforcement, not just the client library's)
+6. Register with a payload missing a required field (expect rejection)
+
+By default the client targets every organisation/product it is subscribed to (set specific values in the chart's `values-<env>-<cluster>.yaml` to narrow this). The `mpan`, `postcode`, `assetId`, and `fspId` run parameters below control the registration payload; the client runs as a new Kubernetes Job object each time it is triggered (a Job's pod spec is immutable), and completed Jobs are kept for one hour so their logs remain inspectable.
+
+### Step3a. Prerequisites
+
+- The REST Federator Gateway (`dpn-rest-federator`) already deployed and healthy — the demo client calls through it.
+- The REST Federator Gateway's Vault AppRole already set up (see [Step2b](#step2b-one-time-vault-approle-setup)) — the demo runner server and client both share that same `rest-federator` AppRole `role_id` rather than having their own.
+- At least one organisation/product already registered as a subscription on the Management Node, so the client's registry bootstrap has a target to run against.
+
+### Step3b. Execute CD Workflow
+
+Go to **Actions → DPN CD - Demo Runner → Run workflow** (`.github/workflows/dpn-gha-demo-runner-cd.yaml`), and supply:
+
+| Input | Value |
+|-----------|-------|
+| `environment` | `dev` / `test` (default `dev`) |
+| `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
+| `cloud` | `azure` (default is `aws`, so select it explicitly) |
+| `imageTag` | Tag of the Demo Runner images to deploy (required) |
+| `serverImageRepository` | Optional — Server image path after `ghcr.io/energy-dsi/`; leave blank to use `dpn-demo-runner-server` |
+| `clientImageRepository` | Optional — Client image path after `ghcr.io/energy-dsi/`; leave blank to use `dpn-demo-runner-client` |
+| `deployServer` | Deploy the Demo Runner Server (default `true`) |
+| `runClient` | Run the Demo Runner Client Job (default `true`) |
+| `mpan` | Import MPAN, 13 digits (default `1000000000001`) |
+| `postcode` | Postcode (default `SW1A 1AA`) |
+| `assetId` | Asset id — a UUID, or `none` to omit it (default `none`) |
+| `fspId` | FSP id — a UUID, or `none` for a randomly generated one (default `none`) |
+| `retryMaxAttempts` | Debug only — overrides the client's resilience retry attempts to fail fast; leave blank for normal runs |
+
+The workflow runs two jobs — **deploy-server** then **run-client** — each fetching the Vault truststore password from Key Vault (`TRUSTSTORE-PASSWORD`) before deploying. The client job waits up to 1800s for the Job to complete and prints its logs.
+
+### Step3c. Verify Deployment
+
+```bash
+kubectl get pods -n <namespace>          # dpn-demo-runner-server-XXXXXX, plus a completed demo-runner-client Job
+kubectl logs job/<job-name> -n <namespace>
+```
+
+Expect the FMAR demo sequence to print through to completion. Each step's outcome (not found / conflict / rejection / bad request) is expected demo behaviour, not a failure — only an unexpected exception or a step succeeding when it should have been rejected indicates a real problem.
+
+---
+
+## Step4: Troubleshooting
 
 ### Invalid Keystore/Truststore Password
 
@@ -159,6 +220,10 @@ If the pod fails immediately with a PKCS12/JKS load error on truststore construc
 ### 403 from the Backend
 
 If the gateway returns `403` on every request, confirm the caller's product subscription and allowed-path configuration in the Management Node, and that the caller's certificate hasn't been revoked (OCSP check). See the configuration guide's [Overview](../02-configuration/06-configure-dpn-rest-federator-gateway.md#overview) for the full authorization flow.
+
+### 403 OCSP certificate check failure
+
+Same cause and remedy as the gRPC Federator Gateway — see [Federator Gateway Installation → 403 OCSP certificate check failure](05-dpn-federator-gateway-installation-process.md#403-ocsp-certificate-check-failure).
 
 ### HPA Not Scaling
 

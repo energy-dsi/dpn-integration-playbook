@@ -91,6 +91,7 @@ The secrets below are required in the data pipeline namespace (`ns-dpn-dp-01`) *
 | `consumer-file-dp-secret` | `SRC_CONNECTION_STRING`, `TARGET_CONNECTION_STRING` | Blob Storage connection strings for the consumer source and target storage accounts. The same value may be used for both | Consumer file extractor |
 | `dpn-tls` | `ca.crt`, `keystore.jks`, `truststore.jks` | Copy from `ns-dpn-01`. Do not change the contents | All pipeline containers (Kafka TLS trust) |
 | `dpn-keycloak-secrets` | `KC_SERVICE_CLIENT_SECRET` | Copy from `ns-dpn-01`. Do not change the contents | All pipeline containers (Kafka OAuth) |
+| `ghcr-pull-secret` | `.dockerconfigjson` | Pull secret for the private GHCR registry — created directly in `ns-dpn-dp-01`, not copied from `ns-dpn-01`. See [installation STEP-05a](../03-installation/07-dpn-data-pipeline-installation-process.md#step-05a-configure-ghcr-image-access) | Self-Service UI, consumer extractors, producer data products |
 
 **Verify the secrets in `ns-dpn-01`:**
 

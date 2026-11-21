@@ -318,7 +318,7 @@ No pods matching the patterns below should remain in any namespace:
 
 ## Part 3 — Uninstall DPN Federator Certificate Manager
 
-This part removes the Federator Certificate Manager and the HashiCorp Vault service deployed from the `dpn-federator-certificate-manager` repository. Removing the Certificate Manager will also remove the P12 keystore and truststore files from the shared storage at `/tls`.
+This part removes the Federator Certificate Manager and the HashiCorp Vault service deployed from the `dpn-federator-certificate-manager` repository. The Certificate Manager's own keystore/truststore are built in memory only — there is no shared file share or `/tls` mount to clean up for this component. Vault's **own** persistent volume (its secret storage) is removed along with the Vault Helm release itself.
 
 > **Warning:** Once the Certificate Manager and Vault are removed, the Federator Gateway will no longer be able to renew or synchronise certificates. Per [Uninstallation Sequence](#uninstallation-sequence), proceed directly to [Part 4](#part-4--uninstall-dpn-federator-gateway) immediately after this step.
 
@@ -436,7 +436,7 @@ This part removes the Health Monitoring Service stack deployed in `ns-dpn-health
 
 ### Step 1 — Remove Health Monitoring Sub-Components
 
-**Option A — uninstall workflow.** Run **DPN Uninstall - Health Monitoring** (`dpn-health-monitoring-service/.github/workflows/dpn-gha-uninstall-health-monitoring.yaml`, `cloud: azure`) with `componentType: all` to remove the whole stack in reverse deployment order, or with a single component: `oauth2-proxy` (all four `dpn-oauth2-proxy-*` releases), `portal`, `redis-ui`, `otel`, `perses`, `jaeger`, `data-prepper`, `thanos`, `prometheus`, `opensearch` or `kafka`. (Its `nginx` option targets the retired `dpn-nginx-observability` release and is skipped when that release is not installed.) Releases that are not installed are skipped. Each release is removed with `helm uninstall <release> -n ns-dpn-health-01 --wait --timeout 15m`. For `opensearch` and `all` the workflow also deletes OpenSearch's resources that were applied with `kubectl` rather than Helm (the `dpn-opensearch-dashboard-health` Deployment, its Services and ConfigMaps, and the `dpn-opensearch-init-health`, `dpn-opensearch-alerting-init` and `dpn-dashboard-init` Jobs).
+**Option A — uninstall workflow.** Run **DPN Uninstall - Health Monitoring** (`dpn-health-monitoring-service/.github/workflows/dpn-gha-uninstall-health-monitoring.yaml`, `cloud: azure`) with `componentType: all` to remove the whole stack in reverse deployment order, or with a single component: `oauth2-portal`, `oauth2-perses`, `oauth2-jaeger`, `oauth2-osd`, `portal`, `redis-ui`, `otel`, `perses`, `jaeger`, `data-prepper`, `thanos`, `prometheus`, `opensearch` or `kafka`. Releases that are not installed are skipped. Each release is removed with `helm uninstall <release> -n ns-dpn-health-01 --wait --timeout 15m`. The workflow does **not** remove OpenSearch's non-Helm `kubectl`-applied resources (the `dpn-opensearch-dashboard-health` Deployment, its Services and ConfigMaps, and the `dpn-opensearch-init-health`, `dpn-opensearch-alerting-init` and `dpn-dashboard-init` Jobs) — delete those manually regardless of which option you use; see the commands under **Option B** below.
 
 > **Note:** `helm uninstall` does not delete StatefulSet volumes, so the OpenSearch, Prometheus and Alertmanager data PVCs (`dpn-opensearch-health-dpn-opensearch-health-0`, `prometheus-dpn-prometheus-kube-promet-prometheus-db-*`, `alertmanager-dpn-prometheus-kube-promet-alertmanager-db-*`) are retained and would reattach on a reinstall. The Kafka, Zookeeper and Perses PVCs (`dpn-kafka-health-pvc`, `dpn-zookeeper-health-pvc`, `dpn-perses-data`) are removed with their releases. Deleting the namespace in [Step 2](#step-2--verify-health-monitoring-service-removal) removes the retained PVCs too.
 
@@ -459,7 +459,7 @@ helm uninstall dpn-opensearch -n ns-dpn-health-01
 helm uninstall dpn-kafka-stack -n ns-dpn-health-01
 ```
 
-Then remove OpenSearch's non-Helm resources, as the workflow does:
+Then remove OpenSearch's non-Helm resources — this is a manual step regardless of which uninstall option you used:
 
 ```bash
 kubectl delete deployment dpn-opensearch-dashboard-health -n ns-dpn-health-01 --ignore-not-found
@@ -590,7 +590,7 @@ kubectl delete secrets --all -n <namespace>
 
 This includes the `ghcr-pull-secret` used for GHCR image pulls, if one was created during installation.
 
-Remove the P12 keystore and truststore files from the shared storage location if persistent volume claims were not deleted by the uninstall pipeline:
+There is no certificate file share or PVC to clean up for the Certificate Manager or Federator Gateway — their keystore/truststore material is built in memory only. If Vault itself was decommissioned, its own persistent volume claim (Vault's secret storage) is removed with the rest of its Helm release:
 
 ```bash
 kubectl delete pvc --all -n <namespace>

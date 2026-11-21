@@ -13,11 +13,15 @@ This section describes how to configure and deploy the **DPN REST Federator Gate
 ## Table of Contents
 
 - [Overview](#overview)
+- [Repository Components](#repository-components)
+  - [Running the reference demo](#running-the-reference-demo)
+- [REST Endpoint Behaviour and Release Scope](#rest-endpoint-behaviour-and-release-scope)
 - [Step1: Meet the Prerequisites](#step1-meet-the-prerequisites)
 - [Step2: Configure Secrets](#step2-configure-secrets)
 - [Step3: Environment Configuration](#step3-environment-configuration)
   - [Step3a: Configure the Gateway](#step3a-configure-the-gateway)
   - [Step3b: Configure Vault Authentication](#step3b-configure-vault-authentication)
+    - [One-time AppRole setup (Azure, before first deploy)](#one-time-approle-setup-azure-before-first-deploy)
   - [Step3c: Configure Autoscaling](#step3c-configure-autoscaling)
   - [Step3d: Configure Azure ServiceAccount (Workload Identity)](#step3d-configure-azure-serviceaccount-workload-identity)
   - [Step3e: Configure OTel Collector Security](#step3e-configure-otel-collector-security)
@@ -30,16 +34,86 @@ This section describes how to configure and deploy the **DPN REST Federator Gate
 
 ## Overview
 
-The gateway is a generic authorising reverse proxy. It authenticates the caller (mTLS and JWT), checks the caller is a registered consumer with a valid certificate, checks the method and path against the product's allowed paths, then forwards the request to the internal backend.
+The gateway is a **generic authorising reverse proxy** — it carries no business logic and no knowledge of any particular data product. On the producer (server) side:
+
+1. Terminates mTLS and validates the caller's JWT against the DSM Identity Provider (Keycloak) — client identity comes from the token's `azp`/`client_id` claim.
+2. Verifies the caller is a registered consumer of a REST data product via the Management Node's product configuration.
+3. Verifies the caller's certificate has not been revoked, via an OCSP check against the Management Node.
+4. Checks the request's HTTP method and path against that product's allowed-path configuration.
+5. Forwards the authorised request — method, path, query string, headers and body — verbatim to a configured internal backend (authenticated with a shared API key, since the backend sits outside the DPN trust chain), and returns the backend's response verbatim.
+
+On the consumer (client) side, an organisation imports the `rest-federator-client` library into its own application rather than deploying a separate component. The library bootstraps from the Management Node (`getConsumerConfig`) to discover subscribed products, builds a per-product mTLS-enabled HTTP client with certificate hot-reload, attaches a Bearer token, and exposes `get`/`post`/`put`/`patch`/`delete(ProductKey(organisation, productName), path, ...)`. The client does **not** police allowed paths itself — the gateway enforces that authoritatively.
 
 | Component | Purpose |
 |-----------|---------|
-| `dpn-rest-federator` | The gateway, deployed as a container |
-| `dpn-redis` | Gateway cache, released and rolled back separately |
+| REST Federator Server (`dpn-rest-federator`) | The gateway described above. Deployed as a container |
+| Redis (`dpn-redis`, this chart's own release) | Cache used by the gateway; deployed and rolled back independently of the gateway itself |
+| `rest-federator-client` | Importable library jar — not a deployed component. A consumer's own application depends on it |
 
 Supported HTTP verbs: GET, POST, PUT, PATCH, DELETE.
 
-> **Azure is the chart's native target.** The internal load-balancer Service carries the `azure-load-balancer-internal` annotation and the `SecretProviderClass` uses `provider: azure`. The `values/azure/<environment>-<cluster>.yaml` files do not set a `cloudProvider` key (see [Step3](#step3-environment-configuration)).
+---
+
+## Repository Components
+
+The `dpn-rest-federator-gateway` repository is a Maven multi-module build (`mvn clean install` from the root builds everything, in dependency order) containing four distinct pieces. Only the first two are part of the actual DPN data path — the other two are an illustrative reference implementation, useful for testing a deployment end to end but not required by it.
+
+| Module (path in repo) | Artifact / release | Role |
+|---|---|---|
+| `server/` — `rest-federator-server` | Deployed container (`dpn-rest-federator`) | **The gateway itself** — the generic authorising reverse proxy described in [Overview](#overview). This is the only server-side piece a producer runs. |
+| `client/` — `rest-federator-client` | Importable library jar | The **consumer's** integration point — a participant imports this into their own application (it is never deployed as its own container) and gets mTLS, JWT, OCSP, Management Node bootstrap, and certificate hot-reload handled for it. See [Integrating a Consumer](#integrating-a-consumer). |
+| `demo/demo-runner-server/` — `demo-runner-server` | Deployed container, its own Helm chart (`dpn-demo-runner-server`) | **Example only — illustrative, not production.** A standalone Spring Boot backend implementing a subset of the MHHS FMAR specification (`GET/POST /api/v1/fmar/...`), sitting *behind* the gateway as its internal backend. Data is held in memory, not persisted. Terminates HTTPS with the same Vault-issued certificate the gateway uses (server-only TLS) and requires the shared backend API key on every call. |
+| `demo/demo-runner-client/` — `demo-runner-client` | One-shot Kubernetes Job, its own Helm chart (`dpn-demo-runner-client`) | **Example only.** A plain Java console application (no Spring) that imports `rest-federator-client` and drives a scripted call sequence against `demo-runner-server` *through* the gateway — register an asset, look it up, attempt a duplicate registration (expects `409`), and call a path deliberately outside the product's allowed-path configuration (expects `403`) — to demonstrate the gateway's authorisation working end to end. |
+
+`server` and `client` are the two sides of a federated exchange — the gateway is the sole authority on authorisation (consumer + method/path, from producer config); the client library only handles the plumbing and lets the integrator drive the calls. `demo-runner-server`/`demo-runner-client` are a worked example of exactly that shape, useful for validating a new environment's deployment without needing a second real organisation to test against.
+
+### Running the reference demo
+
+Run via its own workflow, independent of the gateway's own CD workflow:
+
+```text
+<dpn-rest-federator-gateway repo>/
+└── .github/
+    └── workflows/
+        └── dpn-gha-demo-runner-cd.yaml
+```
+
+Triggered via **Actions → DPN CD - Demo Runner → Run workflow**, with inputs `environment` (`dev`/`test`), `cluster` (`dpn01`/`dpn02`) and `cloud` (`azure`/`aws`/`gcp`, default `azure` — select `azure` explicitly to match the rest of this component's deployment).
+
+The workflow runs two independent jobs — **deploy-server** (a normal Deployment + Service) and **run-client** (a one-shot Job; since a Job's pod spec is immutable, every run creates a *new* Job object suffixed with the GitHub Actions run ID, rather than re-triggering an existing one).
+
+| Parameter | Description |
+|-----------|-------------|
+| `environment` / `cluster` / `cloud` | As with the gateway's own CD workflow |
+| `imageTag` | Tag of the demo-runner images to deploy (a separate build from the gateway's own) |
+| `serverImageRepository` / `clientImageRepository` | Optional — override the image path after `ghcr.io/energy-dsi/` for the server/client images; leave blank to use the defaults (`dpn-demo-runner-server` / `dpn-demo-runner-client`) |
+| `deployServer` / `runClient` | Booleans — run either job independently, e.g. `runClient: true` with `deployServer: false` to re-run just the client against an already-deployed server |
+| `mpan`, `postcode`, `assetId`, `fspId` | Demo run parameters passed into the client Job's environment — the specific asset to register/look up on each run |
+
+`organisationName`/`productName` (which organisations/products the client targets) are **not** workflow inputs — they're set in the `dpn-demo-runner-client` chart's own values file per environment (blank targets every subscribed product). Completed Jobs are kept for `ttlSecondsAfterFinished` (1h default) so their output can be read afterward:
+
+```bash
+kubectl logs job/dpn-demo-runner-client-1-<run-id> -n <namespace>
+```
+
+---
+
+## REST Endpoint Behaviour and Release Scope
+
+Unlike the gRPC Federator's static topic wiring, a REST product's endpoint shape is **not a Helm value** — it is fetched at runtime from the Management Node as part of that product's configuration (a `topic` array of `{request_type, request_path}` entries) and enforced by the gateway on every request: is the caller a registered consumer of this product → is its certificate still valid (OCSP) → does the requested method/path match one of the product's allowed entries. Any failed check returns `403`, and an unparseable or empty allowed-path configuration denies everything by default (fail closed).
+
+This release delivers **endpoint registration, method-listing, GET/POST proxying, and consumer authorisation** (deny-if-unauthorised) end to end. The following are **explicitly out of scope for this release** and deferred to PI5, per functional-requirement review:
+
+| Not yet delivered | Why |
+|---|---|
+| Payload/template alignment validation | The gateway is a generic byte-for-byte proxy — it does not inspect or reshape the payload against a Data Product's template. Requires a dedicated schema-validation service, planned for PI5 |
+| Filtering / slicing and documented query parameters | No query-parameter handling exists beyond passthrough to the backend |
+| REST metadata describing endpoint capabilities | Not generated by the gateway; would be part of the same PI5 schema-validation work |
+| Audit logging of access attempts | Planned for a follow-up sprint via the OpenSearch/HTTPS observability work — not present in this release |
+
+> **One-time connection reuse.** The `rest-federator-client` library builds one mTLS-enabled HTTP client per subscribed product when it starts up, and reuses that same client for the life of the process — it is rebuilt only on certificate rotation (via a file watcher), never per request. There is no separate "sharing agreement" record: a consumer's authorisation to connect is enforced by its membership in that product's consumer list, which the gateway fetches dynamically from the Management Node — this list **is** the technical sharing agreement check for REST.
+
+> **Automatic pickup of new REST products.** The gateway re-fetches its producer/consumer configuration from the Management Node on a short TTL (`restFederatorServer.managementNode.cacheTtlSeconds`, default 60s — see [Step3a](#step3a-configure-the-gateway) and the Azure values files) rather than only at start-up — so a newly-published REST product becomes reachable over an already-established connection with no gateway reconfiguration or restart.
 
 ---
 
@@ -58,8 +132,7 @@ Supported HTTP verbs: GET, POST, PUT, PATCH, DELETE.
 | 9 | **Backend API key created** | In **Azure Key Vault** at `BACKEND-API-KEY` (or via a Kubernetes `Secret` — see [Step2](#step2-configure-secrets)) |
 | 10 | **Container image tag available** | Supplied to the CD workflow as `imageTag` |
 | 11 | **Config JSON and values file populated for the `<environment>-<cluster>` combination** | See [Step3](#step3-environment-configuration) and [Step4](#step4-configure-deployment-parameters) |
-| 12 | **Managed identity for Key Vault access (only if `keyvault.enabled: true`)** | User-assigned managed identity (`keyvault.clientID`) with `get`/`list` on the Key Vault secrets listed in `keyvault.objects` (default `BACKEND-API-KEY`) — see [Step3d](#step3d-configure-azure-serviceaccount-workload-identity) |
-| 13 | **Vault AppRole configured for this component** | Run the **`DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)`** workflow (`dpn-gha-rest-federator-role-id-creation.yaml`) with `cloud: azure` once per environment/cluster **before** the first deploy — despite its name it supports Azure too. See [Step3b](#step3b-configure-vault-authentication) |
+| 12 | **Vault AppRole configured for this component** | Run the **`DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)`** workflow (`dpn-gha-rest-federator-role-id-creation.yaml`) with `cloud: azure` once per environment/cluster **before** the first deploy — despite its name it supports Azure too. See [Step3b](#step3b-configure-vault-authentication) |
 
 ---
 
@@ -101,7 +174,7 @@ dpn-rest-federator-gateway/
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
 | `restFederatorServer.tls.enabled` | Whether this listener terminates HTTPS itself | `true` |
-| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate. Off by default so the gateway can sit behind infrastructure that cannot present one (e.g. health probes) | `false` |
+| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate | `true` - **Note** - Set this value to `false` when the mTLS is negotiated over Edge proxy or at layer 7 load balancer |
 | `restFederatorServer.backend.baseUrl` | Internal backend the gateway proxies authorised requests to | `https://<backend-service>:8080` |
 | `restFederatorServer.producerId` | This producer's identifier, as registered with the Management Node | `<producer-id>` |
 | `restFederatorServer.managementNode.baseUrl` | DSI DSM Management Node URL | `https://management.dsm01.dsiXXX.neso.energy` |
@@ -116,7 +189,7 @@ The REST Federator Gateway has its **own** AppRole automation, via `scripts/vaul
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
 | `restFederatorServer.vault.authMethod` | `token` or `approle`; the Azure values files use `approle`. With `token`, the pod reads `VAULT_TOKEN` from `certificate-manager-secrets` | `approle` |
-| `restFederatorServer.vault.appRole.roleId` | Non-sensitive role-id. On Azure the CD workflow does **not** fetch it — copy the value printed in the Role ID Creation workflow's run summary into the values file | `<role-id-uuid>` |
+| `restFederatorServer.vault.appRole.roleId` | Non-sensitive role-id. On Azure the CD workflow does **not** fetch it — copy the value printed in the Role ID Creation workflow's run summary into the values file | `<role-id>` |
 | `restFederatorServer.vault.appRole.mountPath` | Vault mount path the `approle` auth method is enabled at | `approle` |
 | `restFederatorServer.vault.appRole.useSecretIdRef` | Source the AppRole `secret-id` from a Kubernetes Secret rather than a plaintext value | `true` |
 | `restFederatorServer.vault.appRole.secretIdSecretName` / `secretIdSecretKey` | Kubernetes Secret and key holding the `secret-id`. Not overridden in the Azure values files, so the chart default applies | `certificate-manager-secrets` / `VAULT_APPROLE_SECRET_ID` |
@@ -145,23 +218,6 @@ Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Se
 | `hpa.scaleUpBehavior.stabilizationWindowSeconds` / `hpa.scaleDown.stabilizationWindowSeconds` | How long a scale-up/scale-down decision must hold before acting | `60` / `300` |
 
 No per-environment values file currently overrides these — every environment inherits the chart defaults above. Unlike the Vault/Key Vault wiring in [Step3b](#step3b-configure-vault-authentication) and [Step3d](#step3d-configure-azure-serviceaccount-workload-identity), the HPA template and its defaults are identical on the AWS path — see [Configure DPN REST Federator Gateway (AWS), Step3c](../../aws-gha-beta/02-configuration/06-configure-dpn-rest-federator-gateway.md#step3c-configure-autoscaling).
-
-### Step3d: Configure Azure ServiceAccount (Workload Identity)
-
-> **No `ServiceAccount`/Workload Identity in the chart today.** The `dpn-rest-federator` chart has no `ServiceAccount` template and the Azure values files set no `serviceAccount.*` keys. Key Vault access goes through the secrets-store CSI driver's `SecretProviderClass`, which uses a **user-assigned managed identity** (`useVMManagedIdentity: "true"`, `userAssignedIdentityID: keyvault.clientID`); `keyvault.clientID` is also rendered as the pod's `AZURE_CLIENT_ID` environment variable.
-
-| Parameter | Purpose | Example (placeholder) |
-|-----------|---------|-----------------------|
-| `restFederatorServer.service.loadBalancerIP` | Static private IP of the REST Federator Server internal LoadBalancer. The `dpn-demo-runner-server` chart has the same key under `service.loadBalancerIP`. Use an unused address in the AKS subnet, one per service. Set in `charts/dpn-rest-federator/values/azure/<environment>-<cluster>.yaml` | `<private-ip-in-aks-subnet>` |
-| `keyvault.enabled` | Render the Azure Key Vault `SecretProviderClass` and mount its CSI volume. **`false` in all Azure values files today** | `false` |
-| `keyvault.clientID` | Client ID of the user-assigned managed identity with Key Vault `get`/`list` on the secrets in `keyvault.objects` | `<managed-identity-client-id>` |
-| `keyvault.name` / `keyvault.tenantId` | Key Vault the CSI driver reads from, and its tenant | `<key-vault-name>` / `<tenant-id>` |
-| `keyvault.secretName` / `keyvault.mountPath` | Kubernetes Secret the CSI driver syncs into, and the volume mount path | `dpn-rest-federator-server-secrets` / `/mnt/secrets` |
-| `keyvault.objects` | Key Vault secrets to sync (`objectName` → Secret `key`). Chart default: `BACKEND-API-KEY` → `BACKEND_API_KEY` and `REDIS-IDP-CLIENT-SECRET` → `REDIS_IDP_CLIENT_SECRET` | `BACKEND-API-KEY` |
-
-To read the backend API key from the synced Secret, point `restFederatorServer.backend.apiKeySecret.name`/`key` at `keyvault.secretName`/`BACKEND_API_KEY`. The managed identity and its Key Vault access must be set up manually before enabling this — unlike the AWS path, this CD workflow does not create any identity or seed Key Vault secrets.
-
-> **Note:** the `keyvault.name` in the Azure values files (e.g. `kv-dpn-dev-uks-01`) differs from the config JSON's `KEY_VAULT_NAME` (e.g. `kv-dpn-azure-dev-uks-001`) that the workflows use for `TRUSTSTORE-PASSWORD`, `VAULT-TOKEN` and the AppRole `secret-id`. Confirm which Key Vault applies before enabling the CSI sync.
 
 ### Step3e: Configure OTel Collector Security
 
@@ -208,36 +264,15 @@ dpn-rest-federator-gateway/
         └── azure/<environment>-<cluster>.json
 ```
 
-The workflow's environment variables point at the charts in the same repository:
-
-| Variable | Value |
-|----------|-------|
-| `PARAMETERS_FILE` | `.github/config/<cloud>/<environment>-<cluster>.json` |
-| `HELM_DIR` / `RELEASE_NAME` | `charts/dpn-rest-federator` / `dpn-rest-federator` |
-| `REDIS_HELM_DIR` / `REDIS_RELEASE_NAME` | `charts/dpn-redis` / `dpn-redis` |
-| `VALUES_FILE` | `values/<cloud>/<environment>-<cluster>.yaml` (relative to each chart directory) |
-
-Every key in the config JSON (`AZURE_SUBSCRIPTION_ID`, `ARM_SUBSCRIPTION_ID`, `RESOURCE_GROUP`, `AKS_CLUSTER`, `KEY_VAULT_NAME`, `NAMESPACE`, and so on) is exported as an environment variable. The shared `cloud-login` action logs in to Azure with OIDC using the `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` repository or Environment secrets, selects `ARM_SUBSCRIPTION_ID`, and fetches the AKS kubeconfig from `RESOURCE_GROUP`/`AKS_CLUSTER`. Both releases are installed into `NAMESPACE`.
-
-One-time repository setup (from the repository's `.github/workflows/README.md`): a GitHub Environment named `<environment>-<cluster>` for each target, the `AZURE_CLIENT_ID`/`AZURE_TENANT_ID` secrets (Azure OIDC federated identity), and a self-hosted runner registered with the `[self-hosted, vmss]` labels the jobs target.
-
-The workflow runs two jobs in order, each independently re-runnable: **deploy-redis** (the cache this chart owns) → **deploy-rest-federator** (the gateway, `needs: deploy-redis`). There is no ADO-style approval gate built in — configure a required reviewer on the GitHub Environment (`<environment>-<cluster>`) if you want a manual sign-off before either job runs.
-
 `workflow_dispatch` inputs:
 
 | Input | Description |
 |-----------|-------------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | The target DPN cluster — `dpn01` or `dpn02` (default `dpn01`) |
 | `cloud` | Target cloud provider — `azure`, `aws`, or `gcp` (default `aws`, so select `azure`; gcp not yet supported — config pending). Resolves `.github/config/<cloud>/<environment>-<cluster>.json` |
 | `imageTag` | Tag of the REST Federator Server image to deploy (required) |
-| `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-rest-federator-server`) — leave blank to use `ghcr.io/energy-dsi/dpn-rest-federator-server` on Azure (`<IMAGE_REGISTRY>/dpn-rest-federator-server` on AWS) |
-
-On Azure, the **deploy-rest-federator** job runs one additional step ahead of the Helm lint/deploy:
-
-1. **Fetch Vault Truststore Password** — reads `TRUSTSTORE-PASSWORD` from Key Vault (`KEY_VAULT_NAME`) and passes it as `restFederatorServer.vault.truststorePassword`.
-
-Unlike AWS, Azure does not run an equivalent "Provision AWS IRSA Role + Secrets" or "Fetch Vault AppRole Role ID" step — any Key Vault identity and secrets are provisioned manually ahead of time (see [Step3d](#step3d-configure-azure-serviceaccount-workload-identity)), and the AppRole `role-id` comes from the checked-in values file (see [Step3b](#step3b-configure-vault-authentication)).
+| `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-rest-federator-server`) — leave blank to use `ghcr.io/energy-dsi/dpn-rest-federator-server`|
 
 The **deploy-redis** job runs `helm lint` and a `--dry-run` before `helm upgrade --install dpn-redis`, then waits for the Redis Deployment (named by `redisCache.name`) to roll out. The **deploy-rest-federator** job likewise runs **Helm Lint + Dry Run** before **Helm Deploy**, overriding `restFederatorServer.image.repository`/`image.tag` from the inputs.
 
@@ -269,7 +304,7 @@ ProductKey orgB = new ProductKey("Org B", "Data Product X");
 String body = client.get(orgB, "/api/v1/things?id=42", Map.of());
 ```
 
-See the `dpn-rest-federator-gateway` repository's `demo/demo-runner-client` for a complete worked example, including the expected `403` behaviour when a path falls outside a product's allowed-path configuration. The demo runner can also be deployed to the cluster from the same repository: its charts are `charts/dpn-demo-runner-server` and `charts/dpn-demo-runner-client` (each with `values/azure/<environment>-<cluster>.yaml`), deployed by the **`DPN CD - Demo Runner`** workflow (`.github/workflows/dpn-gha-demo-runner-cd.yaml`) as the `dpn-demo-runner-server` and `dpn-demo-runner-client` releases. Its `deployServer`/`runClient` inputs select which job runs; the client runs as a one-shot Kubernetes Job (named with the run ID) driven by the `mpan`, `postcode`, `assetId` and `fspId` inputs. On Azure both read the Vault truststore password from Key Vault `TRUSTSTORE-PASSWORD`.
+See the `dpn-rest-federator-gateway` repository's `demo/demo-runner-client` for a complete worked example, including the different result behaviour with both success and failure examples
 
 ---
 

@@ -70,7 +70,7 @@ The Certificate Manager reads and writes its certificate material directly in Va
 | Method | `vault.authentication` | Notes |
 |--------|------------------------|-------|
 | Root token | `TOKEN` | The token has full access to Vault; see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml) |
-| AppRole | `APPROLE` | The chart itself defaults to `APPROLE`, and scoped, short-lived credentials are the recommended design (the shipped Azure values files use `APPROLE`). The provisioning workflow, `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**) in the `dpn-federator-certificate-manager` repository, takes `component` (`certificate-manager` — the only option in this repository's copy), `environment`, `cluster` and `cloud: azure` — see below |
+| AppRole | `APPROLE` | The chart itself defaults to `APPROLE`, and scoped, short-lived credentials are the recommended design (the shipped Azure values files use `APPROLE`). The provisioning workflow, `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**) in the `dpn-federator-certificate-manager` repository, takes `environment`, `cluster` and `cloud: azure` — see below |
 
 `dpn-gha-certificate-manager-role-id-creation.yaml` resolves the Vault pod (`app=dpn-vault-https`), reads the admin token from Key Vault (`VAULT-TOKEN` in `KEY_VAULT_NAME`), and runs `vault/setup-approle.sh` with `vault/certificate-manager-policy.hcl` inside the Vault pod to enable the `approle` auth method, write a least-privilege policy scoped to the Certificate Manager's own paths, create/update its AppRole role, and publish the generated **secret-id**. On Azure:
 
@@ -139,7 +139,9 @@ DSI proposes only the selective changes below; other parameters may be customise
 | `vault.uri` | HTTPS address of the DPN Vault service | `https://vault-https.<namespace>.svc.cluster.local:8200` |
 | `vault.authentication` | `TOKEN` or `APPROLE` — the chart itself defaults to `APPROLE`; see [Step2](#step2-configure-vault-authentication) | `APPROLE` |
 | `vault.pkiMount` / `vault.secretPath` | KV v2 mount and path holding the certificate material | `pki-client` / `pki-client/node-net/client` |
+| `vault.appRole.role` | AppRole role name (must match the role created by `dpn-gha-certificate-manager-role-id-creation.yaml`) | `certificate-manager` |
 | `vault.appRole.roleId` | Non-sensitive role-id, from the AppRole setup workflow's output | `<role_id>` |
+| `vault.appRole.mountPath` | Mount path of Vault's AppRole auth method | `approle` |
 | `certIdent.keystoreAlias` | Alias used for the in-memory keystore entry | `federator` |
 
 **Certificate subject** (used by the Certificate Manager to generate its CSR)
@@ -177,20 +179,32 @@ No new secret is provisioned for this — the client secret is read from the pre
 
 ### Step3b: Configure Secrets
 
-#### Option A - Through Azure Key Vault
+#### Option A - Through Azure Key Vault (`keyvault.enabled: true`)
 
-When `keyvault.enabled: true`, the chart renders the `SecretProviderClass` `dpn-certificate-manager-kv-secrets` (`provider: azure`, using the user-assigned managed identity in `keyvault.clientID`). It pulls exactly one Key Vault object — the Vault auth credential matching `vault.authentication` — and syncs it into the `certificate-manager-secrets` Kubernetes secret. Set `existingSecret.name: certificate-manager-secrets` so the Deployment reads that secret, as the shipped Azure values files do:
+The `SecretProviderClass` pulls the matching row below from `<keyvault.name>` into the `certificate-manager-secrets` Kubernetes secret. Also set `existingSecret.name: certificate-manager-secrets` so the chart uses this CSI-managed secret instead of creating its own:
 
-| Key Vault object | Kubernetes secret / key | Purpose |
-|---|---|---|
-| `VAULT-APPROLE-SECRET-ID` *(when `vault.authentication: APPROLE`)* | `VAULT_APPROLE_SECRET_ID` | AppRole secret-id, from `dpn-gha-certificate-manager-role-id-creation.yaml` (see [Step2](#step2-configure-vault-authentication)) |
-| `VAULT-TOKEN` *(when `vault.authentication: TOKEN`)* | `VAULT_TOKEN` | Root token of the DPN HashiCorp Vault, stored by `dpn-gha-vault-https-cd.yaml` with `storeRootTokenInSecretsBackend: true` |
+| AKV Secret | Kubernetes secret / key | Purpose | Example (placeholder) |
+|------------|-------------------------|---------|-----------------------|
+| `VAULT-APPROLE-SECRET-ID` *(recommended)* | `certificate-manager-secrets` / `VAULT_APPROLE_SECRET_ID` | AppRole secret-id for the Certificate Manager, from `dpn-gha-certificate-manager-role-id-creation.yaml` | `<generated secret-id>` |
+| `VAULT-TOKEN` | `certificate-manager-secrets` / `VAULT_TOKEN` | Root token of the DPN HashiCorp Vault (from Vault init) — only used when `vault.authentication: TOKEN` | `hvs.xxxxxxxxxxx` |
 
-> **Not pulled from Key Vault.** The Vault truststore password is read directly from the `tls-auth-secret` Kubernetes secret (key `TRUSTSTORE_PASSWORD`, created by `dpn-gha-tls-cd.yaml`) into `VAULT_SSL_TRUST_STORE_PASSWORD` and `OTEL_TRUSTSTORE_PASSWORD`. When `otel.oauth2.enabled` is `true`, `OTEL_OAUTH2_CLIENT_SECRET` comes from `dpn-keycloak-secrets` (key `KC_SERVICE_CLIENT_SECRET`). `MTLS-KEYSTORE-PASSWORD` / `MTLS-TRUSTSTORE-PASSWORD` are no longer read (the mTLS keystore/truststore use an ephemeral in-memory password), and `OAUTH2-CLIENT-SECRET` is not read because the shipped values use `oauth2.authMode: private_key_jwt`.
+> **Note:** `VAULT-APPROLE-SECRET-ID` is produced by the `dpn-gha-certificate-manager-role-id-creation.yaml` pipeline (see [Configure DPN Vault Service, Step 3E](01-configure-dpn-vault-service.md#step-3e-configure-approle-authentication)). `VAULT-TOKEN` is produced during Vault setup by the Vault init stage (`storeRootTokenInAkv: true`) and is only needed if you have not migrated to AppRole. Confirm whichever you use exists in Key Vault before deploying.
 
-#### Option B - Through Vault truststore (Kubernetes secret)
+**Option B — Directly in the values file (no Azure Key Vault / CSI driver needed)**
 
-The Vault HTTPS truststore (`truststore.jks`) is loaded into the Kubernetes secret named by `vaultTruststore.secretName` (set to `cert-manager-truststore` in the shipped Azure values files; the chart default is empty) and mounted at `vaultTruststore.mountPath` (default `/app/truststore`). This secret is **created automatically by the `dpn-gha-tls-cd.yaml` workflow** (or by `dpn-gha-vault-tls-bootstrap-cd.yaml`) — no manual `kubectl create secret` is required. This is independent of which secrets backend (Option A or B) supplies the rest of the application secrets.
+Leave `keyvault.enabled: false` and `existingSecret.name` empty, and instead set the value directly in `values-<env>-<cluster>.yaml`:
+
+```yaml
+secrets:
+  vaultAppRoleSecretId: "<generated secret-id>"   # when vault.authentication: APPROLE
+  vaultToken: ""                                  # when vault.authentication: TOKEN
+```
+
+The chart then creates its **own** Kubernetes secret, named `<fullnameOverride>-secrets` (`dpn-certificate-manager-secrets` with the default `fullnameOverride`) — simplest to bootstrap with, but the plaintext secret then lives in the values file, so treat that file as sensitive and prefer Option A once Key Vault is available.
+
+#### Vault HTTPS truststore (`cert-manager-truststore`)
+
+The Vault HTTPS truststore (`truststore.jks`) is loaded into the Kubernetes secret named by `vaultTruststore.secretName` (default `cert-manager-truststore`) and mounted at `vaultTruststore.mountPath`. This secret is **created automatically by the `dpn-tls-cd` pipeline** regardless of which option above you chose — no manual `kubectl create secret` is required.
 
 ---
 
