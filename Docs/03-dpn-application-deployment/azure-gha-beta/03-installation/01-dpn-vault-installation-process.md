@@ -13,12 +13,39 @@ This installation page is a quick-reference summary that points to that guide.
 
 ## Table of Contents
 
+- [Certificate Bootstrapping and Edge Certificates](#certificate-bootstrapping-and-edge-certificates)
+  - [Bootstrapping the Federator Certificate](#bootstrapping-the-federator-certificate)
+  - [Edge Certificate (Server Sign Certificate)](#edge-certificate-server-sign-certificate)
 - [Containerized Deployment Using DSI Provided Container Images](#containerized-deployment-using-dsi-provided-container-images)
   - [Configure GHCR Image Access](#configure-ghcr-image-access)
   - [Verify Image Pull Capability](#verify-image-pull-capability)
   - [Execute CD Pipeline](#execute-cd-pipeline)
   - [Verify CD Pipeline](#verify-cd-pipeline)
 - [Review Notes](#review-notes)
+
+---
+
+## Certificate Bootstrapping and Edge Certificates
+
+Every DPN node's certificate is generated and signed from the DSI portal's Certificate Management page, see the [DSI Certificate Management UI Guide](../../../05-dpn-user-interfaces/10-dsi-certificate-management-ui-operations.md) for the full walkthrough. This section places the two certificate paths in the context of the Vault installation.
+
+### Bootstrapping the Federator Certificate
+
+1. Download `certs/bootstrap.csr` from the `dpn-gha-tls-cd.yml` workflow's artifact (see [Configure DPN Vault Service, Step 3A](../02-configuration/01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml)) — do **not** generate a new key pair/CSR by hand; this file is already generated for you and must be the one you submit.
+2. Request a **Federator bootstrap certificate** (portal `Type: BOOTSTRAP`, short-lived) from the DSI portal's Certificate Management page, submitting that CSR — see [DSI Certificate Management UI Guide, Step 6](../../../05-dpn-user-interfaces/10-dsi-certificate-management-ui-operations.md#3-walkthrough-issuing-a-certificate).
+3. Set the signed bundle — the same `bootstrap.key` from that artifact, plus the `certificate.pem`/`ca-chain.pem` DSM returns — as the `BOOTSTRAP_KEY` / `CERTIFICATE_PEM` / `CA_CHAIN_PEM` GitHub Actions secrets and run the bundle-load workflow — see [Configure DPN Vault Service, Step 3C](../02-configuration/01-configure-dpn-vault-service.md#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml).
+
+Once installed, the Certificate Manager renews this certificate automatically — no manual re-bootstrap is required afterwards.
+
+### Edge Certificate (Server Sign Certificate)
+
+For organisations that front their DPN deployment with an edge proxy (e.g. Cloudflare) instead of exposing the Federator directly:
+
+1. Generate a **server sign certificate** CSR on the edge component, requested with a **60-day TTL** longer than the Federator bootstrap certificate's short-lived default, since this certificate fronts the edge listener rather than bootstrapping the Federator.
+2. Request an **Edge component certificate** from the DSI portal's Certificate Management page — see [DSI Certificate Management UI Guide, Step 6](../../../05-dpn-user-interfaces/10-dsi-certificate-management-ui-operations.md#3-walkthrough-issuing-a-certificate).
+3. Install the signed bundle at the edge component.
+
+Unlike the Federator bootstrap certificate, the edge certificate is **not** renewed automatically — it must be manually reinstated at the edge on every renewal.
 
 ---
 
@@ -76,8 +103,6 @@ dpn-federator-certificate-manager/
         └── dpn-gha-vault-https-cd.yaml
 ```
 
-> **Run the TLS workflow first.** The Vault TLS certificate/key must already be in Azure Key Vault as `VAULT-TLS-CERT` / `VAULT-TLS-KEY` (read by the chart's `SecretProviderClass`) — see [Configure DPN Vault Service, Step 3A](../02-configuration/01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml).
-
 Go to **Actions → DPN CD - Vault HTTPS → Run workflow** and supply:
 
 | Input | Value |
@@ -88,7 +113,7 @@ Go to **Actions → DPN CD - Vault HTTPS → Run workflow** and supply:
 | `vaultImageTag` | Release version or image tag to pull from GHCR — default `1.16` |
 | `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`, e.g. `vault`) — leave blank to use the environment's configured repository |
 | `runVaultInit` | Enable KV v2 + audit logging — default `true`, safe to re-run |
-| `storeRootTokenInSecretsBackend` | Store the Vault root token in the cloud secrets backend — on Azure, the Key Vault secret `VAULT-TOKEN` in the Key Vault named by `KEY_VAULT_NAME` in `.github/config/azure/<environment>-<cluster>.json` (default `false`; set `true` on the first deploy, because the bundle-load and AppRole setup workflows read the token from there). See [Configure DPN Vault Service, Step 3B](../02-configuration/01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml) |
+| `storeRootTokenInAkv` | `true` on the first deploy, so the bundle-load workflow can read the root token |
 
 > **Prerequisite:** Azure Key Vault auto-unseal must already be configured — see [Configure DPN Vault Service, Step 1](../02-configuration/01-configure-dpn-vault-service.md#step-1-prerequisites-before-vault-can-be-deployed) — otherwise this workflow's Vault Init step will fail against a sealed Vault.
 

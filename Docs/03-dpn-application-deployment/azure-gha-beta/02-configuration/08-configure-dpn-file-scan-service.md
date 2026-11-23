@@ -34,7 +34,7 @@ The DPN File Scan Service is a FastAPI application that runs as a single AKS Dep
 | Rollback | **DPN Rollback - File Scan Service** | `.github/workflows/dpn-gha-file-scan-rollback.yaml` | `helm rollback` of `dpn-file-scan-service` — see [Rollback Procedures, Part 4](../04-rollback/04-rollback-procedures.md#part-4--dpn-file-scanning-service-rollback) |
 | Uninstall | **DPN Uninstall - File Scan Service** | `.github/workflows/dpn-gha-file-scan-uninstall.yaml` | `helm uninstall` of `dpn-file-scan-service`; leaves the prerequisite Azure resources in place — see [Uninstall, Part 1](../05-uninstall/05-uninstall-decommissioning.md#part-1--uninstall-dpn-file-scanning-service) |
 
-Both take the `environment` (`dev`/`test`, default `test`), `cluster` (`dpn01`/`dpn02`, default `dpn01`) and `cloud` (default `aws` — select `azure` explicitly) inputs, run under the GitHub Environment `<environment>-<cluster>` on a self-hosted runner labelled `[self-hosted, vmss]`, and log in through the `.github/actions/cloud-login` composite action using Azure OIDC federation with the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` repository or environment secrets.
+Both take the `environment` (`dev`/`test`, default `dev`), `cluster` (`dpn01`/`dpn02`, default `dpn01`) and `cloud` (default `aws` — select `azure` explicitly) inputs, run under the GitHub Environment `<environment>-<cluster>` on a self-hosted runner labelled `[self-hosted, vmss]`, and log in through the `.github/actions/cloud-login` composite action using Azure OIDC federation with the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` repository or environment secrets.
 
 ---
 
@@ -159,6 +159,8 @@ Unlike the AWS path, this service sources its OAuth client credentials from **Az
 | keyvault.objects | CSI driver object list, mounted at `/mnt/keyvault` — must include `FILESCAN-CLIENT-ID` and `FILESCAN-CLIENT-SECRET` (both `type: secret`), alongside the shared `TRUSTSTORE-PASSWORD` object. This list replaces the chart default's list entirely | see the chart's reference `values/azure/<environment>-<cluster>.yaml` |
 
 Both `FILESCAN-CLIENT-ID` and `FILESCAN-CLIENT-SECRET` must already exist in `keyvault.name` before the first deploy — this workflow's Azure prerequisites steps ([Step2](#step2-azure-resource-setup-service-busevent-griddefender-for-storage)) do not seed them; provision them the same way as the other DPN services' Key Vault secrets (see [Configure DPN Vault Service](01-configure-dpn-vault-service.md)).
+
+> **Also required: `tls-auth-secret` Kubernetes secret.** The Deployment reads `TRUSTSTORE_PASSWORD` directly from the pre-existing `tls-auth-secret` secret (created by `dpn-gha-tls-cd.yaml`), not from a Key Vault sync — it must already exist in the namespace before deploying. The CD workflow has a dedicated pre-check step that fails the whole run if `tls-auth-secret`/`TRUSTSTORE_PASSWORD` is missing or empty.
 
 > **Note:** the AWS equivalent of this doc describes `dpn-gha-file-scan-prerequisites-cd.yaml` seeding a `REPLACE_ME` placeholder for its Secrets Manager equivalent of these two credentials automatically. Nothing in the Azure-conditional steps of that same workflow does the equivalent for Key Vault, so these two secrets (and `TRUSTSTORE-PASSWORD`, which the provided Azure values files also mount) must be created manually before first deploy.
 

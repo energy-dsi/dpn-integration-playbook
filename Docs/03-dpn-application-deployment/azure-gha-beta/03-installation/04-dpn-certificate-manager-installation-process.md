@@ -99,9 +99,8 @@ Go to **Actions → DPN CD - Certificate Manager → Run workflow** in `dpn-fede
 | `imageTag` | The Certificate Manager image tag to deploy (required, no default) |
 | `imageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`) — leave blank to use the environment's configured repository |
 
-On success, the deployed image digest is captured as the `deployed-image-digest` workflow artifact.
+On success the deployment stage ends with `DPN DEPLOYMENT COMPLETE`.
 
-> **No `--wait`/`--timeout` on `helm upgrade` for this path.** Long-lived watches against the AKS API from the self-hosted runner were unreliable and timed out even when the rollout had actually completed. The Deploy and rolling-restart steps instead fire the Helm/kubectl command without waiting, then poll `kubectl rollout status --timeout=60s` up to five times with a short pause between attempts, printing `kubectl describe`/PVC/`SecretProviderClass`/namespace-events diagnostics if all five attempts fail.
 
 ---
 
@@ -141,7 +140,12 @@ While working with the Federator Certificate Manager some common problem may ari
 
 ### Invalid Keystore/Trustore Password
 
-This is a common known error occuring due to password mismatch. Confirm that `/tls/keystore.p12` and `/tls/truststore.p12` files in the dpn-certificate-manager kubernettes container are in sync with the loaded certificates in Hashicorp vault by checking their timestamps. If not delete the files from inside the container.
+This is a common known error occuring due to password mismatch. The keystore/truststore are built **in memory** at start-up from certificate material and passwords read from Vault (`pki-client/node-net/client/keystore-password`, `truststore-password`) — there are no `/tls/keystore.p12`/`truststore.p12` files on disk to inspect or delete. Confirm instead that the passwords stored at those Vault paths match what the Certificate Manager last wrote, then restart the pod so it rebuilds the in-memory keystore from the current Vault state:
+
+```bash
+kubectl -n <namespace> logs -f deployment/dpn-certificate-manager | grep -i "keystore\|vault"
+kubectl rollout restart deployment/dpn-certificate-manager -n <namespace>
+```
 
 ### PKIX Certificate validation error
 

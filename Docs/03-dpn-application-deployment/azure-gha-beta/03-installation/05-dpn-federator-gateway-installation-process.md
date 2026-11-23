@@ -114,7 +114,7 @@ Go to **Actions → DPN CD - Federator Gateway → Run workflow** in `dpn-federa
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws`, so select `azure` explicitly) |
 | `imageTag` | The Federator image tag to deploy — **required**, no default; applied to both the Federator Server and Client |
@@ -152,11 +152,10 @@ The kafka-ui is reachable using the following FQDN
 https://`<kafka-ui load balancer ip>`:8086
 ```
 
-In the checked-in Azure values files (`charts/dpn-platform/values/azure/<environment>-<cluster>.yaml`), Kafka UI terminates HTTPS itself (`kafkaUI.tls.enabled: true`) and signs users in through Keycloak (`kafkaUI.oidcRbac.enabled: true`, `AUTH_TYPE: "OAUTH2"`), so log in with your Keycloak credentials. 
+The login would require nginx proxy authentication credentials to be provided. 
 Once the Kafka-UI is open, follow the required topic creation mentioned in `Configure Data Store` step in [Kafka Topic installation](../02-configuration/07-configure-dpn-data-pipelines.md)
 
 For more details on kafka-ui interface refer to [Kafka UI Operations](../../../05-dpn-user-interfaces/04-kafka-ui-operations.md)
-
 
 ### Step2e: Verify Job Runner Interface
 
@@ -195,7 +194,7 @@ Sometimes the certificate entries in the management-node could get out of sync w
 
 ### 52x error Due to SSL handshake failure
 
-Sometimes the certificates in keystore.p12 file could hit expiry or out of sync. This can trigger 52x errors from the DPN of other Organisation when the consumer job tries to connect a producer.
+Sometimes the certificate material read from Vault could hit expiry or fall out of sync (the keystore/truststore are built in memory from that material, not from a file on disk). This can trigger 52x errors from the DPN of other Organisation when the consumer job tries to connect a producer.
 
 ### 403 OCSP certificate check failure
 
@@ -207,10 +206,11 @@ This error most likely is caused due to invalid bearer token used or authenticat
 
 ### File or Streaming Data Not Arriving
 
-This error happens if kafka topic offset is out of sync for certain reasons. In this case it is advised to flush redis cache using the following command. 
+This error happens if kafka topic offset is out of sync for certain reasons. In this case it is advised to flush redis cache using the following command. Redis only accepts TLS connections (`redis.tls.enabled`, on by default) and presents a certificate signed by the shared `dpn-tls` CA, so a plain `redis-cli FLUSHALL` will fail — pass that CA to `redis-cli --tls`:
 
-```text
-kubectl exec -n ns-dpn-01 <redis-pod-name> -- redis-cli FLUSHALL
+```bash
+kubectl get secret dpn-tls -n <namespace> -o jsonpath="{.data['ca\.crt']}" | base64 --decode > local-ca.crt && \
+kubectl exec -i <redis-pod-name> -n <namespace> -- redis-cli --tls --cacert /dev/stdin -h 127.0.0.1 -p 6379 FLUSHALL < local-ca.crt
 ```
 
 ### Kafka Pod Failure

@@ -20,6 +20,8 @@ Release : 2.1.0 - Oct 2026
   - [Step4: Certificate Configuration](#step4-certificate-configuration)
   - [Step5: Network and Ports Configuration](#step5-network-and-ports-configuration)
   - [Step6: DPN Internal Domain Naming (DNS) Configuration](#step6-dpn-internal-domain-naming-dns-configuration)
+    - [DPN component UI DNS reference (configured via the DPN Portal / Unified UI service)](#dpn-component-ui-dns-reference-configured-via-the-dpn-portal--unified-ui-service)
+    - [Using your own DNS instead of the `*.svc.cluster.local` names](#using-your-own-dns-instead-of-the-svcclusterlocal-names)
   - [Step7: DPN Secrets Reference](#step7-dpn-secrets-reference)
     - [DPN shared secrets](#dpn-shared-secrets)
     - [Copy shared secrets into ns-dpn-dp-01 (Data Pipelines prerequisite)](#copy-shared-secrets-into-ns-dpn-dp-01-data-pipelines-prerequisite)
@@ -139,12 +141,12 @@ Every DPN component repository carries the same set of keys in this file, so set
 
 | Key | Description | Example (placeholder) |
 |-----|-------------|-----------------------|
+| IMAGE_REGISTRY | Base container registry URL — GHCR is used on both clouds, not Azure Container Registry | `ghcr.io/energy-dsi` |
 | AZURE_SUBSCRIPTION_ID / ARM_SUBSCRIPTION_ID | Azure subscription ID hosting the infrastructure (`ARM_SUBSCRIPTION_ID` is the one `cloud-login` selects with `az account set`) | `<subscription-id>` |
 | RESOURCE_GROUP | Resource group hosting the cluster | `rg-aks-dpn-azure-<env>-uks-<nn>` |
 | AKS_CLUSTER | Name of the AKS cluster | `aks-dpn-azure-<env>-uks-<nn>` |
 | KEY_VAULT_NAME | Azure Key Vault the workflows read and write DPN secrets in | `kv-dpn-azure-<env>-uks-<nn>` |
 | NAMESPACE | Kubernetes namespace for the deployment | `ns-dpn-01` |
-| BASE_REGISTRY / ACR_NAME | Base container registry URL — GHCR is used on both clouds, not Azure Container Registry | `ghcr.io` |
 | FILESCAN_STORAGE_ACCOUNT | Storage account Defender for Storage malware scanning is enabled on (File Scan Service) | `<storage-account-name>` |
 | FILESCAN_STORAGE_RG | Resource group of that storage account (File Scan Service) | `<storage-resource-group>` |
 | FILESCAN_SB_SUBSCRIPTION_NAME | Service Bus topic subscription for scan results (File Scan Service) | `<servicebus-subscription-name>` |
@@ -160,9 +162,6 @@ Every CD workflow runs in a **GitHub Environment** named `<environment>-<cluster
 | GitHub Actions Secret | Used by | Purpose |
 |-----------------------|---------|---------|
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` | Every CD workflow (passed to `cloud-login`) | Client ID and tenant ID of the federated identity — see [Azure Workload Identity / Federated Identity Credential](../01-prerequisites/01-dpn-prerequisites.md#azure-workload-identity--federated-identity-credential) |
-| `DPN_TLS_KEYSTORE_PASSWORD` | `dpn-gha-tls-cd.yaml` (dpn-federator-certificate-manager) | `keystore.jks` password |
-| `DPN_TLS_TRUSTSTORE_PASSWORD` | `dpn-gha-tls-cd.yaml`, `dpn-gha-vault-tls-bootstrap-cd.yaml` (dpn-federator-certificate-manager), `dpn-gha-demo-runner-cd.yaml` (dpn-rest-federator-gateway) | `truststore.jks` password |
-| `DPN_TLS_CLIENT_P12_PASSWORD` | `dpn-gha-tls-cd.yaml` (dpn-federator-certificate-manager) | `dsm-client.p12` password |
 | `VAULT_KEY`, `CERTIFICATE_PEM`, `CA_CHAIN_PEM` | `dpn-gha-vault-load-bundle-cd.yaml` (dpn-federator-certificate-manager) | Contents of `vault.key`, the DSM-signed `certificate.pem` and the DSM `ca-chain.pem` |
 
 ---
@@ -180,12 +179,6 @@ kubectl create namespace <namespace>
 ```
 
 > **Create `ns-dpn-dp-01` before running `dpn-gha-tls-cd.yaml`.** The Universal TLS workflow copies `dpn-tls` and `tls-auth-secret` into `ns-dpn-dp-01` only if that namespace already exists; if it does not, the workflow skips those copies without failing. If you create the namespace afterwards, re-run `dpn-gha-tls-cd.yaml` or copy the two secrets by hand (see [Copy shared secrets into ns-dpn-dp-01](#copy-shared-secrets-into-ns-dpn-dp-01-data-pipelines-prerequisite)).
-
-A shared `federator-server` Kubernetes ServiceAccount is used by several components  pods to authenticate across components:
-
-```bash
-kubectl create serviceaccount federator-server -n ns-dpn-01
-```
 
 Create the GHCR image-pull secret used by every component (imperatively — do not store real credentials in a file). Requires a GitHub personal access token with `read:packages` scope:
 
@@ -215,11 +208,11 @@ kubectl create secret docker-registry ghcr-pull-secret \
 
 Sensitive credentials must **not be stored in source code repositories**. They must be stored securely in one of the following vaults:
 
-- **HashiCorp Vault** — provided with the DSI DPN package as community edition
-- **Azure Key Vault** — Azure native secrets store for credentials
+- **HashiCorp Vault** — provided with the DSI DPN package
+- **Azure Key Vault** — cloud-specific option for organisations using Azure
 - **Azure Workload Identity (Federated Identity Credentials)** — used where a component needs direct Azure API access (Storage Account, Service Bus, Key Vault) without a stored credential
 
-Organisations **must change the default values of secrets** — i.e. sample values such as `changeit`, `admin-password`, `admin-admin`, etc.
+Organisations **must change the default values of secrets** — i.e. sample values such as `changeit`, `admin-password`, `admin-admin`, etc. Two specific placeholders to check before going live: the Certificate Manager's dpn-tls-cd pipeline defaults keystorePassword/truststorePassword/clientP12Password to the literal changeit unless overridden at run time, and the Health Monitoring Service's charts/thanos/objstore.yaml ships a literal SAS-Token placeholder that must be replaced with a real Azure Storage SAS token.
 
 Organisations should rotate secrets at defined frequencies.
 The secrets are described in the individual component sections of this document that follow.
@@ -258,7 +251,7 @@ The following firewall rules must be applied by the organisation before installi
 
 > **Note:** The organisation-specific URL in the final row defines the target organisation with which data sharing will occur. These firewall rules must be opened from both organisations' network perspectives. The `dsi(xxx)` notation refers to the `dev` and `test` environments.
 
-> DPN GRPC Federator Gateway uses HTTP/2 traffic over gRPC on port **443**. HTTP/2 traffic requires TCP passthrough to a Layer 4 network load balancer (an Azure Standard Load Balancer); Layer 7 load balancing may not be supported for this traffic for most layer 7 load balancers.
+> **Note:** DPN uses HTTP/2 traffic over gRPC on port **443** for GRPC federator. HTTP/2 traffic requires TCP passthrough to a Layer 4 load balancer; Layer 7 load balancing may not be supported for this traffic for most of the layer 7 load balancers. The REST based federator uses HTTP/1.1 and can be used with layer 7 load balancer.DSI uses layer 4 for both REST and GRPC based federators
 
 ---
 
@@ -326,15 +319,12 @@ The following secrets are shared by DPN components to use encryption in transit 
 
 | Kubernetes Secret | Key(s) | Backing Azure Key Vault Path | Purpose | Namespace(s) | Consumed by |
 |---|---|---|---|---|---|
+| `tls-auth-secret` | `KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD`, `DPN_CLIENT_P12_PASSWORD` | `KEYSTORE-PASSWORD`, `TRUSTSTORE-PASSWORD`, `DPN-CLIENT-P12-PASSWORD` | Canonical keystore/truststore/mTLS-client-cert passwords, written once by the Certificate Manager's `dpn-tls-cd` pipeline | ns-dpn-01, ns-dpn-health-01, ns-dpn-dp-01 | Certificate Manager, Federator Gateway, REST Federator Gateway, File Scan Service, Health Monitoring Service (Kafka UI, Data Prepper) |
 | `certificate-manager-secrets` | `VAULT_TOKEN`, or `VAULT_APPROLE_SECRET_ID` when `vault.authentication: APPROLE` | `<KEY_VAULT_NAME>/VAULT-TOKEN` or `<KEY_VAULT_NAME>/VAULT-APPROLE-SECRET-ID` (synced by the `dpn-certificate-manager-kv-secrets` SecretProviderClass) | Vault credential for PKI bootstrap. The Vault truststore password is no longer synced here — it is read from `tls-auth-secret` (`TRUSTSTORE_PASSWORD`) | ns-dpn-01 | Certificate Manager, Federator Gateway, REST Federator Gateway |
 | `dpn-keycloak-secrets` | `KC_SERVICE_CLIENT_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`, `KC_DB_PASSWORD` | `<KEY_VAULT_NAME>/KC-SERVICE-CLIENT-SECRET` (set manually before first deploy — see note below), `.../KEYCLOAK-ADMIN-PASSWORD`, `.../KC-DB-PASSWORD` (the chart's `keyvault.secrets.*` defaults; no prefix) | `dpn-service-client` OIDC client secret and Keycloak's own admin/database passwords. Keycloak's keystore/truststore passwords are **not** in this secret — the Keycloak pod reads them from `tls-auth-secret` (`KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`) | ns-dpn-01, ns-dpn-dp-01 (manual copy — see [below](#copy-shared-secrets-into-ns-dpn-dp-01-data-pipelines-prerequisite)) | Authentication Service (Keycloak), Data Pipelines (Kafka OAUTHBEARER), Federator Gateway (Kafka OAUTHBEARER, Kafka UI, Federator Client/Server) |
-| *(no dedicated Kafka secret)* | — | `<KEY_VAULT_NAME>/UNIVERSAL-DPN-CERT-PASSWORD` is still published by the TLS workflow but is not mounted by the `dpn-platform` chart | The Kafka brokers (Federator Gateway's `dpn-platform` chart) no longer have their own `kafka-secrets`. They read the keystore/truststore passwords from `tls-auth-secret` (`KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`), and `KEYCLOAK_ADMIN_PASSWORD` and the OAuth client secret (`KC_SERVICE_CLIENT_SECRET`) from `dpn-keycloak-secrets` | ns-dpn-01 | Kafka brokers, Federator Client/Server, Kafka UI |
-| `tls-auth-secret` | `KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD`, `DPN_CLIENT_P12_PASSWORD` | n/a — created directly via `kubectl create secret generic`, not sourced from Azure Key Vault | Shared passwords for keystore/truststore access and mTLS client cert; written by `dpn-gha-tls-cd.yaml` into the target namespace, `ns-dpn-health-01` and, if it already exists, `ns-dpn-dp-01` | ns-dpn-01, ns-dpn-health-01, ns-dpn-dp-01 | Certificate Manager, Federator Gateway (Server/Client, Kafka Source/Target, Kafka UI, Redis), REST Federator Gateway, File Scan Service, Data Pipelines |
 | `dpn-tls` | `ca.crt`, `keystore.jks`, `truststore.jks` (files) | n/a — certificate material, not a Key Vault entry | Universal DPN server TLS identity, written by `dpn-gha-tls-cd.yaml` into the target namespace, `ns-dpn-health-01` and, if it already exists, `ns-dpn-dp-01` | ns-dpn-01, ns-dpn-health-01, ns-dpn-dp-01 | Keycloak, Kafka brokers, Federator Gateway, REST Federator Gateway, File Scan Service, Redis |
 | `dpn-health-tls` | `tls.crt`, `tls.key`, `ca.crt` (`kubernetes.io/tls`) | n/a — certificate material, not a Key Vault entry | Browser-facing HTTPS certificate for the health-monitoring UIs, written once by the Certificate Manager's `dpn-gha-tls-cd.yaml` pipeline | ns-dpn-01, ns-dpn-health-01 | Health Monitoring Service (`oauth2-proxy` gateways, Kafka UI TLS) |
 | `cert-manager-truststore` | `truststore.jks` (file) | n/a | Trust of the Vault-issued root CA, written once by the Certificate Manager's `dpn-gha-tls-cd.yaml` pipeline | ns-dpn-01 | Certificate Manager, Federator Gateway, REST Federator Gateway |
-
-> **Note on `KC_SERVICE_CLIENT_SECRET`:** unlike the other keys in this table, this value is not auto-generated — it must be created in Azure Key Vault as `<KEY_VAULT_NAME>/KC-SERVICE-CLIENT-SECRET` (the chart's `keyvault.secrets.serviceClientSecret` default) before the first Keycloak deploy. The Keycloak CD workflow's realm-configuration step asserts the `dpn-service-client` client's secret matches this stored value on every run, rather than generating a random one, so the client secret never silently drifts.
 
 #### Copy shared secrets into ns-dpn-dp-01 (Data Pipelines prerequisite)
 
@@ -347,12 +337,12 @@ DPN Data Pipelines run in their own namespace, `ns-dpn-dp-01` (created in [Step2
 | `dpn-keycloak-secrets` | Not copied by any workflow. Copy it as shown below |
 | `producer-file-dp-secret`, `consumer-file-dp-secret` | Not copied. Copy them if you created them in `ns-dpn-01`, or create them directly with `-n ns-dpn-dp-01` (see [Data Pipelines STEP-02](07-configure-dpn-data-pipelines.md#step-02-secrets-table)) |
 
-Each command reads the secret from `ns-dpn-01`, keeps only its type and data, and applies it under the same name in `ns-dpn-dp-01`. Leave out `dpn-tls` and `tls-auth-secret` if `dpn-gha-tls-cd.yaml` already wrote them there (`kubectl get secret -n ns-dpn-dp-01`).
+Each command reads the secret from `ns-dpn-01`, keeps only its type and data, and applies it under the same name in `ns-dpn-dp-01`. Add `dpn-tls` and `tls-auth-secret` to the list only if they are missing from `ns-dpn-dp-01` (`kubectl get secret -n ns-dpn-dp-01`).
 
 Bash (requires `jq`):
 
 ```bash
-for s in dpn-tls tls-auth-secret dpn-keycloak-secrets producer-file-dp-secret consumer-file-dp-secret; do
+for s in dpn-keycloak-secrets producer-file-dp-secret consumer-file-dp-secret; do
   kubectl get secret "$s" -n ns-dpn-01 -o json \
     | jq '{apiVersion:"v1",kind:"Secret",type:.type,data:.data,metadata:{name:.metadata.name,namespace:"ns-dpn-dp-01"}}' \
     | kubectl apply -f -
@@ -362,7 +352,7 @@ done
 PowerShell:
 
 ```powershell
-foreach ($s in @("dpn-tls","tls-auth-secret","dpn-keycloak-secrets","producer-file-dp-secret","consumer-file-dp-secret")) {
+foreach ($s in @("dpn-keycloak-secrets","producer-file-dp-secret","consumer-file-dp-secret")) {
   kubectl get secret $s -n ns-dpn-01 -o json | ConvertFrom-Json | ForEach-Object { @{apiVersion="v1";kind="Secret";type=$_.type;data=$_.data;metadata=@{name=$_.metadata.name;namespace="ns-dpn-dp-01"}} } | ConvertTo-Json -Depth 10 | kubectl apply -f -
 }
 ```

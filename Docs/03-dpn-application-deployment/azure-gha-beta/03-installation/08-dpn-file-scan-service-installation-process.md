@@ -43,6 +43,7 @@ The following prerequisites must be met.
 - The federated service principal used by the workflows has the permissions listed in [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-azure-resource-setup-service-busevent-griddefender-for-storage) (Service Bus, Defender settings, role assignment, Event Grid and Storage Blob Data Contributor)
 - `FILESCAN-CLIENT-ID`, `FILESCAN-CLIENT-SECRET` and `TRUSTSTORE-PASSWORD` already exist in the Key Vault named in `keyvault.name` (`KEY_VAULT_NAME`), and the managed identity in `keyvault.clientID` can read that Key Vault's secrets — see [Configure DPN File Scan Service, Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-secrets)
 - The `dpn-tls` Kubernetes secret exists in the target namespace (the Deployment always mounts it at `/etc/secrets`)
+- The `tls-auth-secret` Kubernetes secret exists in the target namespace — the Deployment reads `TRUSTSTORE_PASSWORD` from it directly, and the CD workflow has a dedicated pre-check step that fails the run if it is missing or empty
 - `.github/config/azure/<environment>-<cluster>.json` is populated, including the `FILESCAN_*` keys (see [Configure DPN File Scan Service, Step3a](../02-configuration/08-configure-dpn-file-scan-service.md#step3a-configure-environment-json-file))
 - DPN Health monitoring service is up and running. OTEL log aggregator container is healthy
 
@@ -104,13 +105,13 @@ Provide the runtime parameters:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws` — select `azure` explicitly) |
 | `imageTag` | Required — the image tag to deploy (see [Reference: Container Images Used](#reference-container-images-used)) |
 | `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-file-scan-service`) — leave blank to use `image.repository` from the values file |
 
-> **Note:** in the current workflow, a non-blank `imageRepository` is passed (as `--set image.repository=ghcr.io/energy-dsi/<imageRepository>`) only to the `helm upgrade --install --dry-run` call, not to the actual deploy, so the deployed image always comes from `image.repository` in the values file. To deploy from a different repository, change `image.repository` in the values file.
+> **Note:** a non-blank `imageRepository` is passed (as `--set image.repository=ghcr.io/energy-dsi/<imageRepository>`) to both the `helm upgrade --install --dry-run` call and the actual deploy, overriding `image.repository` from the values file for that run.
 
 The workflow loads `.github/config/azure/<environment>-<cluster>.json`, logs in via the `.github/actions/cloud-login` composite action (Azure OIDC, then `az aks get-credentials` for `RESOURCE_GROUP`/`AKS_CLUSTER`), runs `helm lint` and a `--dry-run`, then `helm upgrade --install dpn-file-scan-service charts/file-scan-service` with `charts/file-scan-service/values/azure/<environment>-<cluster>.yaml` (no `--wait`; it polls `kubectl rollout status` up to 5 times instead), and finally publishes the deployed image digest as the `deployed-image-digest` workflow artifact.
 

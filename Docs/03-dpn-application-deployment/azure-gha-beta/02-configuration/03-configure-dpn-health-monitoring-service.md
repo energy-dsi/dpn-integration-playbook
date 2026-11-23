@@ -16,9 +16,11 @@ Release : 2.1.0 - Oct 2026
 
 ## Overview
 
-The DPN Health Monitoring Service hosts the observability platform for DPN — Kafka, OpenSearch, an OpenTelemetry Collector, Prometheus+Thanos, Data Prepper, Jaeger, Perses, and the **DPN Portal** tile landing page. It is deployed in a separate namespace, `ns-dpn-health-01`, on Azure Kubernetes Service (AKS).
+The DPN Health Monitoring Service hosts the observability platform for DPN. It provides health metrics and detailed logs reported by each DPN component. The Health Monitoring service is deployed in a separate namespace, ns-dpn-health-01.
 
-> **The Nginx observability proxy has been retired.** `dpn-nginx-observability` (basic-auth reverse proxy in front of OpenSearch/Jaeger/Perses/Kafka UI/Thanos) and its chart/CD workflow have been removed. Its role is now split between the **DPN Portal** (tile landing page, `charts/dpn-portal`) and one **`oauth2-proxy`** Keycloak-gateway release per UI — see [Step 2](#step-2-prepare-secrets-configuration) below.
+It comprises the following components: Kafka, OpenSearch, an OpenTelemetry Collector, Prometheus, Thanos, Data Prepper, Jaeger, Perses, and the **DPN Portal** tile landing page deployed in namespace `ns-dpn-health-01`.
+
+Access to the UIs is role-based. Two Keycloak realm roles are used: dpnadmin (view and edit) and dpnreader (view only). Users must be created with the relevant role to access the UI components.
 
 ---
 
@@ -121,10 +123,62 @@ DPN Health Monitoring requires the following Kubernetes secrets/external secrets
 | secret-name | Secret value | Secret-Creation-Step |
 |-----------|--------------|----------------------|
 | dpn-mon-storage-connection-string | Thanos long-term object storage config (`objstore.yml` key) | Kubernetes Secret, created manually — see [Step 1](#step-1-prepare-environment-configuration-file) |
+| tls-auth-secret | Holds `KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD` and `DPN_CLIENT_P12_PASSWORD`; read by Kafka UI and Data Prepper | Created automatically in `ns-dpn-health-01` by the `dpn-tls-cd` pipeline, as for `dpn-health-tls` below. It must exist before deployment — the Validate Required Secrets stage fails fast if it is missing |
 | dpn-health-tls | `kubernetes.io/tls` cert/key/CA used by `oauth2-proxy` and the OTel Collector's TLS OTLP receivers | Kubernetes Secret, created manually (not created by this pipeline) |
-| KC-SERVICE-CLIENT-SECRET | The `dpn-service-client` Keycloak client credential | Azure Key Vault secret, created manually (also read by `dpn-gha-keycloak-cd.yaml`'s Azure deploy path) — must exist before `dpn-gha-oauth2-proxy-cd.yaml` runs |
+| ghcr-pull-secret | Pull secret for the private GHCR registry — required by every component chart (`imagePullSecret`/`imagePullSecrets`: Data Prepper, Jaeger, Kafka Stack, Perses, OTel Collector, Portal) | Kubernetes Secret, created manually — see [installation Step1a](../03-installation/03-dpn-health-monitoring-service-installation-process.md#step1a-configure-ghcr-image-access) |
 
 `dpn-gha-oauth2-proxy-cd.yaml` verifies this secret's presence in Key Vault, then relies on each release's `SecretProviderClass` to sync it into the namespace via the cluster's user-assigned managed identity — no manual `kubectl create secret` needed for that part.
+
+**Azure Key Vault secrets (not `kubectl` secrets).** The `dpn-gha-validate-required-secrets-cd.yaml` job (run before Kafka in the orchestrator workflow) checks that `KC-SERVICE-CLIENT-SECRET`, `KC-OPENSEARCH-ADMIN-PASSWORD`, `KC-OPENSEARCH-KIBANASERVER-PASSWORD`, `KC-OPENSEARCH-DATAWRITER-PASSWORD`  secrets exist in `KEY_VAULT_NAME`, and fails fast on a fresh environment if any are missing. Only existence is checked, never the value. `TRUSTSTORE-PASSWORD` is not in this list: it is read from `tls-auth-secret`, not synced from Key Vault by this repository.
+
+| Key Vault secret | Used by | How to create |
+|-------------------|---------|----------------|
+| `KC-SERVICE-CLIENT-SECRET` | Every `oauth2-proxy` release and Kafka UI's native OIDC login (synced into the shared `dpn-keycloak-shared-akv` Secret) | Must match the `dpn-service-client` client secret — see [Configure DPN Authentication Service, Step2]
+| `KC-OPENSEARCH-ADMIN-PASSWORD` | OpenSearch `admin` internal user (superuser), synced via `opensearch-oidc-kv-secretproviderclass` | See below |
+| `KC-OPENSEARCH-KIBANASERVER-PASSWORD` | OpenSearch `kibanaserver` internal user (Dashboards backend account) | See below |
+| `KC-OPENSEARCH-DATAWRITER-PASSWORD` | OpenSearch `datawriter` internal user (Data Prepper, init jobs) | See below |
+
+**Creating the three `KC-OPENSEARCH-*` secrets.** Each plaintext value must match a bcrypt hash already committed in `charts/opensearch/opensearch-community-values.yaml` — the workflow always uses this one file, with no per-environment override, so the same three passwords apply to every environment until the hashes below are changed.
+
+1. Generate a bcrypt hash for a chosen password (repeat per user — `admin`, `kibanaserver`, `datawriter`):
+
+   ```bash
+   docker run --rm opensearchproject/opensearch:2.11.0 ./plugins/opensearch-security/tools/hash.sh -p "<plaintext-password>"
+   ```
+
+   (one line, works unchanged in bash, PowerShell, or cmd)
+
+2. Replace that user's `hash:` value in `charts/opensearch/opensearch-community-values.yaml` (under `internal_users.yml` → `admin` / `kibanaserver` / `datawriter`).
+3. Store the same plaintext in Key Vault:
+
+   ```bash
+   az keyvault secret set --vault-name <KEY_VAULT_NAME> --name KC-OPENSEARCH-ADMIN-PASSWORD --value '<plaintext-password>'
+   az keyvault secret set --vault-name <KEY_VAULT_NAME> --name KC-OPENSEARCH-KIBANASERVER-PASSWORD --value '<plaintext-password>'
+   az keyvault secret set --vault-name <KEY_VAULT_NAME> --name KC-OPENSEARCH-DATAWRITER-PASSWORD --value '<plaintext-password>'
+
+   ```
+   
+**Access model, by UI:**
+
+- **OpenSearch Dashboards, Jaeger, Perses, and the DPN Portal** are each fronted by their own `oauth2-proxy` release, terminating OIDC login against the DPN Authentication Service (Keycloak). See [DPN Portal Operations](../../../05-dpn-user-interfaces/08-dpn-portal-ui-operations.md) and [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md).
+- **Kafka UI** authenticates natively, not through `oauth2-proxy` — it runs its own OIDC login directly against the `dpn-realm` realm, with `dpnadmin`/`dpnreader` realm roles mapped to Kafka UI's own RBAC (full access vs. view-only), and terminates its own TLS using the `dpn-health-tls` Secret above. See [Kafka Health UI Operations](../../../05-dpn-user-interfaces/07-kafka-health-ui-operations.md#3-accessing-the-kafka-ui).
+- **Prometheus and Thanos** have no login gateway of any kind — neither needs direct browser access; both are consumed through the Perses dashboards instead.
+- **`kafka-ui-2`** has no gateway in this repository. It fronted a UI in `ns-dpn-01` that this repository does not own; exposing that UI is the responsibility of its own chart.
+
+**Ports on the shared load-balancer IP (`OBSERVABILITY_LB_IP`):**
+
+| UI | Port | Authentication |
+|----|------|----------------|
+| OpenSearch Dashboards | 5601 | `oauth2-proxy` |
+| Jaeger | 16686 | `oauth2-proxy` |
+| Perses | 8083 | `oauth2-proxy` |
+| DPN Portal | 8443 | `oauth2-proxy` |
+| Kafka UI | 8082 | Native OIDC + own TLS |
+| Prometheus | 9081 | None |
+| Thanos Query | 9091 | None |
+
+The final Validate stage confirms that each of the four `oauth2-proxy` gateways (OpenSearch Dashboards, Jaeger, Perses, DPN Portal) has a ready replica and a load-balancer address, and fails the run otherwise.
+
 
 ---
 

@@ -68,7 +68,7 @@ The following softwares must be available on the machine(s) used to configure DP
 
 DPN repositories required:
 
-- [DPN-Infra](https://github.com/energy-dsi/dpn-infrastructure-aws)  
+- [DPN-Infra](https://github.com/energy-dsi/dpn-infrastructure-azure)  
 - [DPN-Data-Pipeline](https://github.com/energy-dsi/dpn-data-pipelines)
 - [DPN-Federator Gateway](https://github.com/energy-dsi/dpn-federator-gateway)
 - [DPN-Rest-Federator-Gateway](https://github.com/energy-dsi/dpn-rest-federator-gateway)
@@ -122,9 +122,19 @@ The following access configurations are required for DPN deployment.
 
 #### Azure Workload Identity / Federated Identity Credential
 
-A **Federated Identity Credential in your target Azure subscription**, with:
+A **Microsoft Entra ID application (Service Principal) with a Workload Identity Federated Credential** in your target Azure subscription, with the following role permissions assigned to that identity:
 
-- Permissions scoped to what DPN deployment actually needs — at minimum AKS cluster access, plus Entra ID/Storage Account/Key Vault permissions for whichever components' prerequisites your organisation provisions (Workload Identity federated credential, Storage Account containers, Azure Key Vault auto-unseal key, etc.)
+- **Contributor** role – to create infrastructure resources
+- **User Access Administrator** role – to assign required permissions
+- **Storage Blob Data Contributor** role – to access storage accounts/containers
+- **Key Vault Secrets Officer** role – to create and manage secrets
+- **Key Vault Certificate Officer** role – to create and manage certificates
+- **EventGrid Contributor** role – to configure Event Grid topics/subscriptions used by Defender for Storage malware-scan wiring (file-scan-service prerequisites)
+- **Security Admin** role – to enable Defender for Storage settings (file-scan-service prerequisites)
+- **Azure Service Bus Data Owner** role – to create/manage the Service Bus topic and subscription used for scan results (file-scan-service prerequisites)
+
+Note: GHA components pull container images from GitHub Container Registry (`ghcr.io`) rather than Azure Container Registry, so no **ACR Push** role is required (unlike the ADO pipeline flow).
+
 - A federated credential trusting the GitHub repository (or GitHub Environment `<environment>-<cluster>`) the workflows run from. The `cloud-login` composite action that each DPN component repository carries (`.github/actions/cloud-login/action.yml`) requests the runner's GitHub OIDC token for the audience `api://AzureADTokenExchange`, exchanges it with `az login --service-principal --federated-token`, then selects `ARM_SUBSCRIPTION_ID` from the environment's config JSON — no client secret is stored.
 - The identity's client ID and tenant ID stored as the GitHub Actions secrets `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` (repository or environment level) in each component repository you deploy from.
 

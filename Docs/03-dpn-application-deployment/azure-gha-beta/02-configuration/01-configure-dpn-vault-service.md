@@ -24,16 +24,18 @@ DSI provides an **automated method** (GitHub Actions workflows) that generates V
     - [Step 2a. Environment config JSON](#step-2a-environment-config-json)
     - [Step 2b. Vault Helm values](#step-2b-vault-helm-values)
   - [Step 3: Deployment Configuration](#step-3-deployment-configuration)
-    - [Step 3A: Configure Bootstrap Vault TLS (`dpn-gha-vault-tls-bootstrap-cd.yaml`)](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml)
-    - [Step 3B: Deploy and Initialise Vault (`dpn-gha-vault-https-cd.yaml`)](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyml)
-    - [Step 3C: Configure Certificate Bundle (`dpn-gha-vault-load-bundle-cd.yaml`)](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml)
-    - [Step 3D: Deploy Certificate Manager (`dpn-gha-certificate-manager-cd.yaml`)](#step-3d-deploy-certificate-manager-dpn-gha-certificate-manager-cdyml)
+    - [Step 3A: Configure Bootstrap Vault TLS (`dpn-gha-vault-tls-bootstrap-cd.yaml`)](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml)
+    - [Step 3B: Deploy and Initialise Vault (`dpn-gha-vault-https-cd.yaml`)](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)
+    - [Step 3C: Configure Certificate Bundle (`dpn-gha-vault-load-bundle-cd.yaml`)](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml)
   - [Step 3E: Configure AppRole Authentication](#step-3e-configure-approle-authentication)
 - [Manual — DPN-wide TLS material (fills an automation gap)](#manual--dpn-wide-tls-material-fills-an-automation-gap)
   - [Step1: Generate the DPN universal TLS material](#step1-generate-the-dpn-universal-tls-material)
   - [Step2: Publish to Azure Key Vault](#step2-publish-to-azure-key-vault)
   - [Step3: Create the Kubernetes secrets](#step3-create-the-kubernetes-secrets)
-  - [Step4: Load the DSM-signed certificate bundle](#step4-load-the-dsm-signed-certificate-bundle)
+  - [Step4: Initialise Vault and enable KV v2](#step4-initialise-vault-and-enable-kv-v2)
+  - [Step5: Load the DSM-signed certificate bundle](#step5-load-the-dsm-signed-certificate-bundle)
+  - [Step6: Configure AppRole authentication manually (optional)](#step6-configure-approle-authentication-manually-optional)
+  - [Step7: Coordinated restart](#step7-coordinated-restart)
 - [Appendix — Azure Key Vault auto-unseal configuration](#appendix--azure-key-vault-auto-unseal-configuration)
 - [Requesting a DPN Server Certificate](#requesting-a-dpn-server-certificate)
   - [How this differs from the Federator Gateway's certificate](#how-this-differs-from-the-federator-gateways-certificate)
@@ -61,46 +63,16 @@ HashiCorp Vault stores the cryptographic material the Certificate Manager needs 
 
 Vault serves over **HTTPS (TLS 1.2+)** internally and uses **Azure Key Vault auto-unseal** so it unseals itself on start-up — see [Appendix — Azure Key Vault auto-unseal configuration](#appendix--azure-key-vault-auto-unseal-configuration). DSI provides the community edition of the Vault container; organisations may substitute an enterprise edition per their licensing strategy.
 
-Vault's own TLS bootstrap and initialisation are covered by **[Automated Vault Configuration](#automated-vault-configuration)** — GitHub Actions workflows generate that TLS material, deploy and initialise Vault, load the certificate bundle, and deploy the Certificate Manager. The DPN-wide TLS material other components depend on (`dpn-tls`, `dpn-health-tls`, `tls-auth-secret`) is produced by `dpn-gha-tls-cd.yaml` — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml) and [Manual — DPN-wide TLS material](#manual--dpn-wide-tls-material-fills-an-automation-gap).
-
-> **Cloud provider note.** The `charts/vault-https` chart's templates are Azure-native: `templates/configmap.yaml` renders `seal "azurekeyvault" { ... }` from `.Values.seal.azureKeyVault.*` (`tenantId`, `clientId`, `keyVaultName`, `keyName`), `templates/deployment.yaml` sets `AZURE_CLIENT_ID` from `seal.azureKeyVault.clientId`, and `templates/secretproviderclass.yaml` sets `provider: azure` and reads `VAULT-TLS-CERT`/`VAULT-TLS-KEY` from the Key Vault in `keyvault.name` using the user-assigned managed identity in `keyvault.clientID`. There is no `cloudProvider` or `serviceAccount` value in this chart. The Azure values files (`charts/vault-https/values/azure/<environment>-<cluster>.yaml`) set `image.repository`, `seal.azureKeyVault.*` and `keyvault.*` with real, already-provisioned values for each environment.
 >
-> **Legacy plain-HTTP `vault` chart.** An older, non-TLS `vault` chart (`charts/vault`) and a `dpn-gha-vault-cd.yaml` workflow (**DPN CD - Vault**) exist alongside `vault-https`. They are **not** part of the documented/supported flow below — `vault-https` (HTTPS-only, as described in this guide) is the only Vault deployment path DSI documents and supports on this path.
+> **This Vault only stores certificate material — it does not sign certificates.** The `pki-client` mount above is a plain KV v2 secrets engine, not a Vault PKI secrets engine. Signing happens on a **separate** Vault instance run by the DSM Management Node, whose own PKI secrets engine (`pki_int`) holds the CA key material and performs the actual signing when the Certificate Manager submits a CSR. See [Configure DPN Certificate Manager](04-configure-dpn-certificate-manager.md) for the automatic Federator certificate renewal flow, [Requesting a DPN Server Certificate](#requesting-a-dpn-server-certificate) below for the manually-requested long-TTL server/edge certificate signed by that same Management Node PKI engine, and the [DSI Certificate Management UI Guide](../../../05-dpn-user-interfaces/10-dsi-certificate-management-ui-operations.md) for the self-service screen that wraps both.
+>
+> **Two different "bootstrap" concepts.** [Step 3A](#step-3a-configure-dpn-universal-tls-dpn-tls-cd) below generates the DPN platform's TLS material, including this Vault's own TLS listener — unrelated to a **bootstrap certificate**, which is the Certificate Manager's term for a participant's first Federator certificate (marked with a special OID so it renews immediately — see [Requesting a DPN Server Certificate](#requesting-a-dpn-server-certificate) below and the DSI Certificate Management UI Guide linked above). Don't conflate the two when following this page.
 
-### Certificate Lifecycle and Management
+Two Vault setup methods are available:
 
-DPN-to-DPN and DPN-to-DSM communications are secured using mutual TLS (mTLS), meaning both parties in every connection must present a valid certificate to authenticate themselves. Each DPN therefore requires a DSI-issued certificate to participate in the network — without one, it cannot establish any connection with another DPN or with the DSM.
+- **[Automated Vault Configuration](#automated-vault-configuration)** *(recommended)* — three ADO pipelines generate the TLS material, deploy and initialise Vault, and load the certificate bundle.
 
-During initial DPN setup, a participant uploads a Certificate Signing Request (CSR) through the DSM user interface. The DSM signs the CSR and returns a bootstrap certificate bundle for download. The participant installs this bundle into their DPN's Vault via [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml), after which certificate renewal is handled automatically — the DPN manages its own certificate lifecycle without further manual intervention under normal operating conditions.
-
-If a certificate expires before automatic renewal has taken place — for example due to the DPN being offline during the renewal window — the participant will need to return to the DSM user interface, upload a new CSR, and download a fresh bootstrap certificate to restore connectivity. As with the initial setup, the downloaded certificate bundle should be saved at the point of download since it cannot be retrieved from the platform again once the session ends.
-
-Organisations should factor this recovery process into their operational runbooks so that certificate expiry does not result in extended loss of connectivity to the DSI network.
-
-While the DSM is capable of issuing short-lived certificates and the DPN includes built-in capability to renew them automatically before expiry, the current certificate validity period is set to 60 days. This decision is driven by a known constraint affecting organisations that deploy their DPN behind Cloudflare or an equivalent reverse proxy or edge security layer. In such deployments, enterprise security policies may be configured to terminate mTLS at the Cloudflare boundary rather than passing it through end-to-end. Where mTLS is terminated at Cloudflare, the certificate installed at that layer is outside the DPN's automated renewal process — meaning that when a certificate is renewed by the DPN, the updated certificate must also be manually installed at the Cloudflare boundary. A shorter certificate lifetime would increase the frequency of this manual intervention. Setting the validity period to 60 days balances the security benefit of certificate rotation against the operational burden of manual installation at the proxy layer.
-
-This constraint is under active review. Solutions have been identified that are expected to address 24 hrs certificate TTL back from 60 days while issuing a different certificate for proxy-terminated mTLS deployments. The additional long term TTL certificate to be provided from a different endpoint and serves only the purpose of client authentication at edge proxies for DPN. This longer TTL certificate can not be used for DSM authentication or any client certificate. This change is targeted for delivery in PI4.
-
-_**Note:** Organisations operating DPNs behind Cloudflare or equivalent infrastructure should factor the current manual renewal process into their operational runbooks until this capability is available and also actively monitor the expiry of the certificate installed outside the DPN certificate manager component since DSI does not generate any alert on certificate expiry at this moment._
-
----
-
-### Where secrets live
-
-This page touches five genuinely different secret stores — use this table to check where any given item actually lives before searching for it in the wrong place:
-
-| Item | Where it lives | Notes |
-|---|---|---|
-| `keypair`, `certificate`, `ca-chain`, `intermediate-ca`, `keystore-password`, `truststore-password` | **Vault's own KV-v2 store** (`pki-client/node-net/client/*`) | Not a Kubernetes Secret, not Key Vault — internal to Vault itself |
-| `VAULT-TLS-CERT`, `VAULT-TLS-KEY` (`keyvault.name`) | **Azure Key Vault**, synced via the CSI `SecretProviderClass` | Mounted into the Vault pod at `/vault/tls` (as `vault.crt` / `vault.key`) |
-| `VAULT-TLS-CERT`, `VAULT-TLS-KEY`, `VAULT-TRUSTSTORE-PASSWORD` (Step 3A's publish target) | **Azure Key Vault** | Written by both `dpn-gha-vault-tls-bootstrap-cd.yaml` and `dpn-gha-tls-cd.yaml` (the latter only writes `VAULT-TRUSTSTORE-PASSWORD` when `storePasswordsInSecretsBackend: true`) |
-| `truststore.jks` (Step 3A output) | **Kubernetes Secret** `cert-manager-truststore` | Plain K8s object, not Key Vault |
-| `KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD`, `DPN_CLIENT_P12_PASSWORD` | **Kubernetes Secret** `tls-auth-secret` | Created by `dpn-gha-tls-cd.yaml` only; the Certificate Manager reads its Vault truststore password from here |
-| Full Step 3A working set (`ca/rootCA.key`, `certs/vault.key`, `certs/vault.csr`, … — incl. private keys) | **GitHub Actions workflow artifact** `vault-tls-<environment>-<cluster>` (1-day retention) | Ephemeral CI download — download and delete, not a persistent store |
-| `VAULT_TOKEN` (root token, Step 3B) | **Azure Key Vault** `VAULT-TOKEN` | Only written if `storeRootTokenInSecretsBackend: true` |
-| Full Vault init output (root token + recovery keys) | **GitHub Actions workflow artifact** `vault-init-output-<environment>-<cluster>` (1-day retention) | Separate from the `VAULT_TOKEN` copy above |
-| `VAULT_KEY`, `CERTIFICATE_PEM`, `CA_CHAIN_PEM` (Step 3C inputs) | **GitHub Actions secrets** (repo/environment level) | A fourth, distinct store |
-| AppRole secret-id | **Azure Key Vault** `VAULT-APPROLE-SECRET-ID` (Certificate Manager; the Federator Gateway's copy of the workflow uses `VAULT-APPROLE-SECRET-ID-FEDERATOR`) | 355-day expiry. The AppRole role-id is not stored in Key Vault — it is printed in the workflow run summary |
+- **[Manual Vault Configuration (Fallback)](#manual-vault-configuration-fallback)** — the equivalent steps performed by hand with OpenSSL / `keytool` / `kubectl`.
 
 ---
 
@@ -113,11 +85,9 @@ The automated flow uses four GitHub Actions workflows:
 | 1 | `dpn-gha-vault-tls-bootstrap-cd.yaml` (**DPN CD - Vault TLS Bootstrap**) | Generate the Vault server TLS certificate/key + Certificate Manager truststore, and publish them to Key Vault and Kubernetes |
 | 2 | `dpn-gha-vault-https-cd.yaml` (**DPN CD - Vault HTTPS**) | Deploy Vault via Helm, then initialise it and enable the KV v2 engine |
 | 3 | `dpn-gha-vault-load-bundle-cd.yaml` (**DPN CD - Vault Load Cert Bundle**) | Load the DSM-signed client certificate bundle into Vault |
-| 4 | `dpn-gha-certificate-manager-cd.yaml` (**DPN CD - Certificate Manager**) | Deploy the Certificate Manager, which reads and renews certificates from Vault |
+| 4 | `dpn-gha-certificate-manager-role-id-creation.yaml` | Creates the Certificate Manager's AppRole identity, so it no longer needs the Vault root token. This pipeline is Certificate-Manager-specific — the Federator Gateway and REST Federator Gateway are provisioned differently |
 
-A fifth capability, **AppRole setup**, is available as `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**) — run it after order 2 and before order 4 when the Certificate Manager uses `vault.authentication: APPROLE` (the shipped Azure values files do); see [Step 3E](#step-3e-configure-approle-authentication). The DPN-wide TLS workflow `dpn-gha-tls-cd.yaml` (**DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1**) also supports `cloud: azure` — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml).
-
-All of these workflows live in the `dpn-federator-certificate-manager` repository and are run from that repository's **Actions** tab:
+All of these workflows live in the `dpn-federator-certificate-manager` repository.
 
 ```text
 dpn-federator-certificate-manager/
@@ -126,11 +96,9 @@ dpn-federator-certificate-manager/
     ├── config/azure/<environment>-<cluster>.json
     └── workflows/
         ├── dpn-gha-tls-cd.yaml
-        ├── dpn-gha-vault-tls-bootstrap-cd.yaml
         ├── dpn-gha-vault-https-cd.yaml
         ├── dpn-gha-vault-load-bundle-cd.yaml
-        ├── dpn-gha-certificate-manager-role-id-creation.yaml
-        └── dpn-gha-certificate-manager-cd.yaml
+        └── dpn-gha-certificate-manager-role-id-creation.yaml
 ```
 
 ---
@@ -142,13 +110,14 @@ Ensure the following are in place **before** running any workflow:
 | # | Prerequisite | Notes |
 |---|--------------|-------|
 | 1 | **AKS cluster** provisioned and reachable | Target cluster for the deployment |
-| 2 | **Namespaces, `efs-sc` StorageClass, `federator-server` ServiceAccount, `ghcr-pull-secret`** | See [Step2.3: AKS Namespace Configuration](00-common-dpn-configuration.md#step23-aks-namespace-configuration) |
-| 3 | **Azure Key Vault unseal key + a user-assigned managed identity for auto-unseal and the CSI `SecretProviderClass`** | See [Appendix — Azure Key Vault auto-unseal configuration](#appendix--azure-key-vault-auto-unseal-configuration) — required for the pipeline path to work at all, since it has no interactive unseal step |
+| 2 | **Azure Key Vault** provisioned | Stores the Vault TLS material, the auto-unseal key, and the Vault root token |
+| 3 | **Auto-unseal key** `vault-unseal-key` created in the Key Vault | An RSA **key** (not a secret) used by Vault's Azure Key Vault seal to auto-unseal. Create once: `az keyvault key create --vault-name <KEY_VAULT_NAME> --name vault-unseal-key --kty RSA` |
 | 4 | **GitHub Actions OIDC federated credential** for the Azure subscription (see [Prerequisites](../01-prerequisites/01-dpn-prerequisites.md#azure-workload-identity--federated-identity-credential)), with its IDs set as the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` secrets — the `.github/actions/cloud-login` composite action logs in with them and sets up `kubectl`, `kubelogin`, `helm` and the AKS context; the TLS workflows set up Java/`keytool` themselves; `openssl` and `az` are expected on the self-hosted runner | No agent setup needed per environment |
-| 5 | **Environment config and values files populated** | See [Step 2](#step-2-reference-configuration-data-populate-before-deployment) |
-| 6 | **DSM-signed client bundle available** | The client private key, DSM-signed certificate, and CA chain — loaded in [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml) |
+| 5 | **Secrets Store CSI driver** (Azure provider) enabled on AKS | Vault mounts its TLS cert/key from Key Vault via CSI |
+| 6 | **Environment config and values files populated** | See [Step 2](#step-2-reference-configuration-data-populate-before-deployment) |
+| 7 | **DSM-signed client bundle available** | The client private key, DSM-signed certificate, and CA chain — loaded in [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml) |
 
-> **One-time setup:** Before running any workflow, complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration). In particular the workflows **do not create the namespace** — create it first (`kubectl create namespace <NAMESPACE>`), populate `.github/config/azure/<environment>-<cluster>.json`, and set the required GitHub Actions secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`; `DPN_TLS_TRUSTSTORE_PASSWORD` for Step 3A — plus `DPN_TLS_KEYSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` if you run `dpn-gha-tls-cd.yaml`; the bundle secrets for Step 3C).
+> **One-time setup:** Before running any workflow, complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration). In particular the workflows **do not create the namespace** — create it first (`kubectl create namespace <NAMESPACE>`), populate `.github/config/azure/<environment>-<cluster>.json`, and set the required GitHub Actions secrets (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `ARM_SUBSCRIPTION_ID`)
 
 ---
 
@@ -203,8 +172,6 @@ root/
 
 Trigger the following workflows in order, via **Actions → &lt;workflow name&gt; → Run workflow**. Each resolves `.github/config/azure/<environment>-<cluster>.json` and the matching Helm values file automatically from the `environment`/`cluster`/`cloud` inputs.
 
-<a id="step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml"></a>
-
 #### Step 3A: Configure Bootstrap Vault TLS (`dpn-gha-vault-tls-bootstrap-cd.yaml`)
 
 Trigger **Actions → DPN CD - Vault TLS Bootstrap → Run workflow**. Using `scripts/create-vault-tls-bootstrap.sh`, this workflow generates a self-signed Root CA (`CN=dpn-vault-root`), the Vault server certificate/key (`CN=vault`, SANs `vault-https.<NAMESPACE>.svc.cluster.local` and `vault-https`, plus any extra `sans`), and the Certificate Manager truststore in a single run, then publishes them to Key Vault and Kubernetes.
@@ -219,23 +186,20 @@ Trigger **Actions → DPN CD - Vault TLS Bootstrap → Run workflow**. Using `sc
 | `country` | CSR subject Country (C) — default `GB` |
 | `org` | CSR subject Organisation (O) — default `DSI` |
 | `sans` | Optional extra comma-separated DNS SANs. The internal Kubernetes DNS name (`vault-https.<NAMESPACE>.svc.cluster.local`) is always added automatically |
-
-> **Truststore password comes from a repository secret, not a workflow input.** The truststore password is read from the repository secret `DPN_TLS_TRUSTSTORE_PASSWORD` (the same secret `dpn-gha-tls-cd.yaml` uses) and published to Key Vault as `VAULT-TRUSTSTORE-PASSWORD`. There is no `truststorePassword` workflow input — GitHub Actions has no secret-typed `workflow_dispatch` input, and a plain string input would always be visible in the "Run workflow" form regardless of log masking. Set `DPN_TLS_TRUSTSTORE_PASSWORD` as a repository (or environment) secret before running this workflow.
+| `truststorePassword` | Truststore password, written to Key Vault as `VAULT-TRUSTSTORE-PASSWORD` — default `changeit` Change it to the desired password |
 
 On completion it publishes:
 - `VAULT-TLS-CERT`, `VAULT-TLS-KEY`, `VAULT-TRUSTSTORE-PASSWORD` → Azure Key Vault (`KEY_VAULT_NAME`, +365-day expiry)
 - `truststore.jks` → Kubernetes secret `cert-manager-truststore`
 - The full working set (`ca/rootCA.key`, `ca/rootCA.crt`, `certs/vault-openssl.cnf`, `certs/vault.key`, `certs/vault.csr`, `certs/vault.crt`, `truststore.jks` — including private keys) as the `vault-tls-<environment>-<cluster>` workflow artifact (1-day retention) — download and secure it, then delete the artifact. Here `certs/vault.csr` is the Vault server CSR, already signed locally by the Root CA as `certs/vault.crt`
 
-> **DPN-wide alternative: `dpn-gha-tls-cd.yaml`.** The Universal TLS workflow `dpn-gha-tls-cd.yaml` (**DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1**) also supports `cloud: azure`. In one run it generates one DPN Root CA (`CN=dpn-root`) and one wildcard server certificate (`CN=dpn-common`) with `.github/config/scripts/create-dpn-tls.sh`, publishes `VAULT-TLS-CERT` / `VAULT-TLS-KEY` (and, when `storePasswordsInSecretsBackend: true`, `VAULT-TRUSTSTORE-PASSWORD`, `KC-HTTPS-KEY-STORE-PASSWORD`, `KC-HTTPS-TRUST-STORE-PASSWORD`, `KC-SPI-TRUSTSTORE-FILE-PASSWORD`, `UNIVERSAL-DPN-CERT-PASSWORD`, `DSM-CLIENT-P12-PASSWORD`) to Key Vault with a +355-day expiry, and creates the `cert-manager-truststore`, `dpn-tls`, `fed-gateway-tls`, `dpn-health-tls` and `tls-auth-secret` Kubernetes secrets. Its artifact `dpn-tls-azure-<environment>-<cluster>` also contains `certs/vault.key` + `certs/vault.csr` (`CN=vault`, wildcard SANs) — the CSR to sign at the DSM for [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml). It reads the keystore, truststore and client P12 passwords from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` secrets. **The Certificate Manager requires `tls-auth-secret`**, which `dpn-gha-vault-tls-bootstrap-cd.yaml` does not create — run `dpn-gha-tls-cd.yaml` (or create it manually per [Manual — DPN-wide TLS material](#manual--dpn-wide-tls-material-fills-an-automation-gap)). Both workflows write the same `VAULT-TLS-CERT` / `VAULT-TLS-KEY` objects, so whichever runs last determines Vault's server certificate.
-
-<a id="step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyml"></a>
-<a id="step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml"></a>
+> **DPN-wide alternative: `dpn-gha-tls-cd.yaml`.** The Universal TLS workflow `dpn-gha-tls-cd.yaml` (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**) also supports `cloud: azure`. Besides `environment`/`cluster`/`cloud`/`country`/`org`, it also takes `targetNamespace` (`ns-dpn-01` / `ns-dpn-health-01` — the namespace for `dpn-tls` + `fed-gateway-tls`, where Keycloak/Kafka/Federator run; default `ns-dpn-01`) and `createHealthTls` (boolean, default `true` — also creates `dpn-health-tls` in `ns-dpn-health-01`). In one run it generates one DPN Root CA (`CN=dpn-root`) and one wildcard server certificate (`CN=dpn-common`) with `.github/config/scripts/create-dpn-tls.sh`, publishes `VAULT-TLS-CERT` / `VAULT-TLS-KEY` (and, when `storePasswordsInSecretsBackend: true`, `VAULT-TRUSTSTORE-PASSWORD`, `KC-HTTPS-KEY-STORE-PASSWORD`, `KC-HTTPS-TRUST-STORE-PASSWORD`, `KC-SPI-TRUSTSTORE-FILE-PASSWORD`, `UNIVERSAL-DPN-CERT-PASSWORD`, `DSM-CLIENT-P12-PASSWORD`) to Key Vault with a +355-day expiry, and creates the `cert-manager-truststore`, `dpn-tls`, `fed-gateway-tls`, `dpn-health-tls` (when `createHealthTls: true`) and `tls-auth-secret` Kubernetes secrets. Its artifact `dpn-tls-azure-<environment>-<cluster>` also contains `certs/vault.key` + `certs/vault.csr` (`CN=vault`, wildcard SANs) — the CSR to sign at the DSM for [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml). It reads the keystore, truststore and client P12 passwords from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` secrets. **The Certificate Manager requires `tls-auth-secret`**, which `dpn-gha-vault-tls-bootstrap-cd.yaml` does not create — run `dpn-gha-tls-cd.yaml` (or create it manually per [Manual — DPN-wide TLS material](#manual--dpn-wide-tls-material-fills-an-automation-gap)). Both workflows write the same `VAULT-TLS-CERT` / `VAULT-TLS-KEY` objects, so whichever runs last determines Vault's server certificate.
+>
+> **Install the DPN Root CA in operator workstations.** The DPN Root CA certificate this workflow (or `dpn-gha-tls-cd.yaml`) generates (`ca/rootCA.crt` / `ca/dpn-root.crt` in the respective artifact) must be installed into the certificate store (Trusted Root Authority) of any VM or workstation used to operate the internal DPN user interfaces — otherwise browsers/tools on that machine will not trust the DPN platform's HTTPS endpoints.
 
 #### Step 3B: Deploy and Initialise Vault (`dpn-gha-vault-https-cd.yaml`)
 
-Trigger **Actions → DPN CD - Vault HTTPS → Run workflow**. This workflow deploys the `vault-https` Helm chart (`CHART_DIR` `charts/vault-https`, release `vault-https`, Deployment `dpn-vault-https`) and runs: **Applied Parameters** (also rejects image inputs with leading/trailing whitespace) → **Checkout** → **Read Deployment Config** → **Cloud Login** (Azure OIDC login and AKS context via `.github/actions/cloud-login`) → **Helm Lint + Dry Run** → **Helm Deploy** (`helm upgrade --install`) → **Vault HTTPS Seal Status Check** → **Vault Init** (runs `scripts/vault-init.sh` to initialise Vault, enable the KV v2 engine at `pki-client` and audit logging, and — when `storeRootTokenInSecretsBackend: true` — store the root token in Key Vault as `VAULT-TOKEN`) → **Publish Init File** → **Capture Deployed Image Digest** (published as the `deployed-image-digest` artifact).
-
+This pipeline configuration is used to deploy the `vault-https` Helm chart and runs four stages: **Validate** (`helm lint` + dry-run) → **Deploy** (`helm upgrade --install`, approval-gated) → **Verify** (pod/service/seal status) → **VaultInit** (initialise Vault, enable the KV v2 engine at `pki-client`, enable audit logging).
 `workflow_dispatch` inputs:
 
 | Input | Description |
@@ -246,17 +210,9 @@ Trigger **Actions → DPN CD - Vault HTTPS → Run workflow**. This workflow dep
 | `vaultImageTag` | Vault image tag (default `1.16`) |
 | `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`) |
 | `runVaultInit` | Run the init step (default `true`; idempotent — safe to re-run on an existing vault) |
-| `storeRootTokenInSecretsBackend` | Store the Vault root token in the cloud secrets backend (default `false`). On Azure this stores `VAULT-TOKEN` in Key Vault (`KEY_VAULT_NAME`). **Set `true` on the first deploy** — the bundle-load workflow ([Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml)) and the AppRole setup workflow ([Step 3E](#step-3e-configure-approle-authentication)) both read the root token from `VAULT-TOKEN` and fail if it is missing |
+| `storeRootTokenInAkv` | Store the Vault root token in Key Vault as `VAULT-TOKEN`. **Set `true` on the first deploy** — the bundle-load workflow ([Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml)) always needs it, even if the Certificate Manager and Federator Gateway are subsequently switched to AppRole |
 
-> **Auto-unseal is what makes this workflow viable — set it up before this step, not after.** The pipeline has no interactive unseal step; if Vault comes back sealed, the Vault Init step will simply fail. Configure **Azure Key Vault auto-unseal** (`seal.azureKeyVault.*` and the `keyvault.*` managed-identity wiring in the chart's Azure values — [Step 2b](#step-2b-vault-helm-values)) before running this workflow; see [Appendix](#appendix--azure-key-vault-auto-unseal-configuration) for the exact Key Vault key/managed identity setup.
->
-> **No `--wait`/`--timeout` on `helm upgrade` for this path.** Long-lived watches against the AKS API from the self-hosted runner were unreliable and timed out even when the rollout had actually completed on the cluster. The Helm Deploy step instead fires the upgrade without waiting, then polls `kubectl rollout status --timeout=60s` up to five times with a short pause between attempts — a deploy that reports failure after all five attempts prints diagnostic `helm status`/pods/`describe pods`/PVC/`SecretProviderClass`/namespace-events output before failing the job.
->
-> The init step publishes the full init output (**root token + recovery keys**) as the `vault-init-output-<environment>-<cluster>` workflow artifact (1-day retention). Download it, store the recovery keys securely per Organisation's secrets policy, then delete the artifact. There is no ADO-style approval gate on this workflow by default — if you want a manual sign-off before this step runs, configure a required reviewer on the corresponding GitHub Environment (`<environment>-<cluster>`).
-
-<a id="step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml"></a>
-<a id="step-3c-configure-certificate-bundle-dpn-vault-load-bundle-cdyml"></a>
-<a id="step-3c-configure-certificate-bundle-vault-load-bundle-cd"></a>
+> **Important:** The init stage publishes the full init output (**root token + recovery keys**) as the `vault-init-output` pipeline artifact. Download it, store the recovery keys securely per Organisation's secrets policy, then delete the artifact.
 
 #### Step 3C: Configure Certificate Bundle (`dpn-gha-vault-load-bundle-cd.yaml`)
 
@@ -264,30 +220,24 @@ Trigger **Actions → DPN CD - Vault Load Cert Bundle → Run workflow**. This w
 
 | Secret | Content |
 |-------------|---------|
-| `VAULT_KEY` | Your DPN client **private key** (`vault.key`) |
+| `BOOTSTRAP_KEY` | Your DPN client **private key** (`bootstrap.key`) — previously named `VAULT_KEY`; set it again under the new name if you still have it under the old one |
 | `CERTIFICATE_PEM` | The **DSM-signed certificate** (`certificate.pem`) |
 | `CA_CHAIN_PEM` | The **CA chain** from DSM (`ca-chain.pem`) |
 
-For example: `gh secret set VAULT_KEY --env <environment>-<cluster> < vault.key`.
+For example: `gh secret set BOOTSTRAP_KEY --env <environment>-<cluster> < bootstrap.key`.
 
-The workflow runs: **Validate Bundle Secrets** → **Cloud Login** → **Resolve Vault Pod** (label `app=dpn-vault-https`) → **Fetch Root Token from Key Vault** → **Write Bundle to Files** (also derives the public key with `openssl`) → **Copy Bundle + Script into Vault Pod** → **Delete Existing Keys in Vault** (soft KV v2 delete of the three paths) → **Load Bundle into Vault** (runs `scripts/load-bootstrap-bundle.sh`) → **Cleanup Pod Temp Files**. It writes `pki-client/node-net/client/{keypair,certificate,ca-chain}`.
-
-**Azure:** authenticates with the **Vault root token**, which it reads from Key Vault (`VAULT-TOKEN`, placed by Step 3B with `storeRootTokenInSecretsBackend: true`). If that secret is missing, the workflow fails and asks you to re-run the Vault HTTPS workflow (`dpn-gha-vault-https-cd.yaml`) with `storeRootTokenInSecretsBackend=true`.
+The workflow runs: **Validate Bundle Secrets** → **Cloud Login** → **Resolve Vault Pod** (label `app=dpn-vault-https`) → **Fetch Root Token from Key Vault** → **Write Bundle to Files** (also derives the public key with `openssl`) → **Copy Bundle + Script into Vault Pod** → **Load Bundle into Vault** (runs `scripts/load-bootstrap-bundle.sh`) → **Cleanup Pod Temp Files**. It writes `pki-client/node-net/client/{keypair,certificate,ca-chain}`.
 
 `workflow_dispatch` inputs: `environment` (`dev` / `test`), `cluster` (`dpn01` / `dpn02`), `cloud` (`azure`).
 
 > **Prerequisites for this step:**
 
+- `bootstrap.key` — this is the same `certs/bootstrap.key` `dpn-gha-tls-cd.yaml` (Step 3A) published as a pipeline artifact, not a separately generated key
+- `certificate.pem`/`ca-chain.pem` — obtained by signing that run's `certs/bootstrap.csr` at the DSM Vault
 - Vault deployed and unsealed (Step 3B)
 - KV v2 enabled at `pki-client`
 - Above secrets set in GitHub Actions
-- `VAULT-TOKEN` present in Key Vault (from Step 3B with `storeRootTokenInSecretsBackend: true`)
-
-<a id="step-3d-deploy-certificate-manager-dpn-gha-certificate-manager-cdyml"></a>
-
-#### Step 3D: Deploy Certificate Manager (`dpn-gha-certificate-manager-cd.yaml`)
-
-See [Configure DPN Certificate Manager](04-configure-dpn-certificate-manager.md) for the full configuration and workflow inputs for this step. When the Certificate Manager uses `vault.authentication: APPROLE` (as the shipped Azure values files do), run [Step 3E](#step-3e-configure-approle-authentication) first and copy the printed `role_id` into its values file.
+- `VAULT-TOKEN` present in Key Vault (from Step 3B with `storeRootTokenInAkv: true`)
 
 ---
 
@@ -295,17 +245,23 @@ See [Configure DPN Certificate Manager](04-configure-dpn-certificate-manager.md)
 
 The Vault root token is a single, all-privileges credential — every component that needs it (Certificate Manager, Federator Gateway) ends up holding full access to Vault. **AppRole** is the recommended alternative: each component authenticates with its own scoped identity (a `role_id` plus a `secret_id`) and receives a short-lived, auto-renewed token restricted to that component's own policy.
 
-> **Certificate Manager approle** 
->
-> `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**) in the `dpn-federator-certificate-manager` repository provisions a scoped AppRole identity for the Certificate Manager only — its `component` input has a single option, `certificate-manager` (see [Configure DPN Certificate Manager, Step2](04-configure-dpn-certificate-manager.md#step2-configure-vault-authentication) for the Certificate Manager's values). Other components carry their own copy in their own repository: `dpn-federator-gateway` has a `dpn-gha-certificate-manager-role-id-creation.yaml` whose only `component` option is `federator-gateway` (Key Vault secret `VAULT-APPROLE-SECRET-ID-FEDERATOR`), and `dpn-rest-federator-gateway` has `dpn-gha-rest-federator-role-id-creation.yaml`.
->
-> That said, Vault token authentication is **not** the only option available today: the Federator Gateway's real Azure environment already runs on AppRole by **pointing `vaultConfig.appRole.roleId` directly at the Certificate Manager's own `role_id`** and reusing its `secret_id` — no dedicated provisioning workflow needed, since the identity already exists. This shares one component's scoped credential with another rather than giving the Federator Gateway its own least-privilege policy, so treat it as a pragmatic stopgap rather than the end-state design below — but it works, and is what's actually deployed. See [Configure DPN Federator Gateway, Step1](05-configure-dpn-federator-gateway.md#step1-meet-prerequisites).
+**Current practice: provision one AppRole identity (the Certificate Manager's) and reuse it for all three components.** Only the Certificate Manager has an automated provisioning pipeline — the Federator Gateway and REST Federator Gateway are pointed at that same `role_id`/`secret_id` rather than each getting a separate one:
 
-Run the workflow once per component, per environment, **after** Vault is deployed and initialised (Step 3B), via **Actions → DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup) → Run workflow**, with inputs `component` (`certificate-manager`), `environment` (`dev` / `test`), `cluster` (`dpn01` / `dpn02`) and `cloud` (`azure`). It resolves the Vault pod (`app=dpn-vault-https`), reads the admin token from Azure Key Vault (`VAULT-TOKEN`), and runs `vault/setup-approle.sh` with `vault/certificate-manager-policy.hcl` inside the Vault pod to:
+| Component | Policy / role name | Automated? |
+|-----------|---------------------|------------|
+| Certificate Manager | `certificate-manager-policy` / `certificate-manager` | **Yes** — `dpn-gha-certificate-manager-role-id-creation.yaml` (below) |
+| Federator Gateway | Reuses the Certificate Manager's `role_id`/`secret_id` | N/A — see [Federator Gateway and REST Federator Gateway](#federator-gateway-and-rest-federator-gateway-reuse-the-certificate-managers-approle) below |
+| REST Federator Gateway | Reuses the Certificate Manager's `role_id`/`secret_id` | N/A — see the same section below |
 
-1. Enable the `approle` auth method and write a least-privilege policy scoped to that component's own paths under `pki-client/node-net/client/*`.
-2. Create/update an AppRole role bound to that policy (`token_ttl=1h`, `token_max_ttl=4h`, non-expiring `secret_id`).
-3. Publish the generated **secret-id** to Azure Key Vault as `VAULT-APPROLE-SECRET-ID` (consumed by the Certificate Manager's `SecretProviderClass`), and print the **role-id** in the run summary for you to copy into `vault.appRole.roleId` in `charts/certificate-manager/values/azure/<environment>-<cluster>.yaml`.
+> A dedicated, per-component AppRole identity is still possible for either Federator component if your organisation wants stricter isolation — see the note in that section below.
+
+Run the workflow once per component, per environment, **after** Vault is deployed and initialised (Step 3B), via **Actions → DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup) → Run workflow**, with inputs `environment` (`dev` / `test`), `cluster` (`dpn01` / `dpn02`) and `cloud` (`azure`). It resolves the Vault pod (`app=dpn-vault-https`), reads the admin token from Azure Key Vault (`VAULT-TOKEN`), and runs `vault/setup-approle.sh` with `vault/certificate-manager-policy.hcl` inside the Vault pod to:
+
+1. Write the least-privilege `certificate-manager-policy`, scoped to `pki-client/*`.
+2. Create/update the `certificate-manager` AppRole role (`token_ttl=1h`, `token_max_ttl=4h`, non-expiring `secret_id`).
+3. Publish the generated **secret-id** to Key Vault as `VAULT-APPROLE-SECRET-ID` (consumed automatically by the Certificate Manager's `SecretProviderClass`), and print the **role-id** in the pipeline run's logs only — it is not written anywhere automatically. Copy it from the log output into `vault.appRole.roleId` in the Certificate Manager's Helm values.
+
+> **Reusing this same identity for the Federator Gateway and REST Federator Gateway.** The `VAULT-APPROLE-SECRET-ID` Key Vault secret from step 3 above is shared — each component's own `SecretProviderClass` syncs that same Key Vault value into the `certificate-manager-secrets` Kubernetes secret in its own namespace, so nothing extra is needed there. The **role-id is not synced automatically anywhere** (it isn't secret, so it isn't stored in Key Vault at all) — you must manually paste the same role-id you copied from this pipeline's log output into `vaultConfig.appRole.roleId` (Federator Gateway) and `restFederatorServer.vault.appRole.roleId` (REST Federator Gateway) as well, the same manual step repeated once per component's values file.
 
 > **Key Vault governance note:** the `VAULT-APPROLE-SECRET-ID` Key Vault secret is stamped with a 355-day expiry to satisfy Key Vault's maximum-validity policy. The underlying Vault secret-id itself does not expire — **re-run this pipeline before the Key Vault copy expires** to rotate it, then redeploy the component to pick up the refreshed value.
 
@@ -326,7 +282,7 @@ The root token remains required for the bundle-load workflow (Step 3C), which au
 
 ## Manual — DPN-wide TLS material (fills an automation gap)
 
-On the Azure/ADO path, a single pipeline (`dpn-tls-cd`) generates one self-signed Root CA and one wildcard server certificate, then publishes it in every format the platform needs — Vault's own PEM listener cert, plus the `dpn-tls`, `dpn-health-tls`, and `tls-auth-secret` Kubernetes secrets that Keycloak, Kafka, both Federators, and the health-monitoring `oauth2-proxy` gateways all read from. **On this GitHub Actions path the equivalent workflow is `dpn-gha-tls-cd.yaml`** (**DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1**), which supports `cloud: azure` and automates everything in this section — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml). `dpn-gha-vault-tls-bootstrap-cd.yaml` on its own only produces Vault's own TLS cert/key and `cert-manager-truststore`.
+On the Azure/ADO path, a single pipeline (`dpn-tls-cd`) generates one self-signed Root CA and one wildcard server certificate, then publishes it in every format the platform needs — Vault's own PEM listener cert, plus the `dpn-tls`, `dpn-health-tls`, and `tls-auth-secret` Kubernetes secrets that Keycloak, Kafka, both Federators, and the health-monitoring `oauth2-proxy` gateways all read from. **On this GitHub Actions path the equivalent workflow is `dpn-gha-tls-cd.yaml`** (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**), which supports `cloud: azure` and automates everything in this section — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml). `dpn-gha-vault-tls-bootstrap-cd.yaml` on its own only produces Vault's own TLS cert/key and `cert-manager-truststore`.
 
 The Azure values files for Federator Gateway, Health Monitoring's Kafka UI/OTel collector, and Data Pipelines **reference `dpn-tls` and `dpn-health-tls`** as pre-existing secrets, and the Certificate Manager's Deployment reads `tls-auth-secret`. If you cannot run `dpn-gha-tls-cd.yaml`, create these by hand, once per environment/cluster — this section shows how, mirroring what `dpn-tls-cd` does on the ADO path (see [the ADO edition of this guide](../../azure-ado-beta/02-configuration/01-configure-dpn-vault-service.md#step1-generate-the-dpn-universal-tls-material) for the same steps in ADO-pipeline form).
 
@@ -491,7 +447,7 @@ You'll end up with these artefacts:
 | `keystore.jks` (alias `dpn-server`) | Keycloak, Kafka, Federator Gateway — via `dpn-tls` |
 | `truststore.jks` (Root CA + Client CA) | Certificate Manager, Keycloak, Kafka, Federator — via `cert-manager-truststore` and `dpn-tls` |
 | `dpn-client.p12` | Browser / external mTLS client install |
-| `certs/vault.csr` + `certs/vault.key` | Sign at the DSM Vault, then load in [Step4](#step4-load-the-dsm-signed-certificate-bundle) |
+| `certs/vault.csr` + `certs/vault.key` | Sign at the DSM Vault, then load in [Step5](#step5-load-the-dsm-signed-certificate-bundle) |
 
 ### Step2: Publish to Azure Key Vault
 
@@ -564,9 +520,80 @@ kubectl create secret generic certificate-manager-secrets \
   # or: --from-literal=VAULT_TOKEN="<root token, if vault.authentication=TOKEN>"
 ```
 
-### Step4: Load the DSM-signed certificate bundle
+### Step4: Initialise Vault and enable KV v2
 
-Once `vault-https` is actually deployed and unsealed, sign `certs/vault.csr` at the DSM Vault to get `certificate.pem` + `ca-chain.pem`, then load the bundle exactly as [Step6 of the ADO edition](../../azure-ado-beta/02-configuration/01-configure-dpn-vault-service.md#step6-load-the-dsm-signed-certificate-bundle) does — the `vault kv put pki-client/node-net/client/*` commands are identical on this path; only how you obtain the Vault token differs (the root token from Key Vault `VAULT-TOKEN`, where [Step 3B](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyml) stored it — the same token [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml) uses on the automated path). Alternatively, set the `VAULT_KEY` / `CERTIFICATE_PEM` / `CA_CHAIN_PEM` secrets and run Step 3C.
+This is normally performed automatically by the **VaultInit** stage of [Step 3B](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyml) (`dpn-gha-vault-https-cd.yaml`) — perform it by hand only if you cannot run that workflow. With Azure Key Vault auto-unseal, `vault operator init` returns **Recovery Keys**, not Unseal Keys — Vault unseals itself. There is no `vault operator unseal` step.
+
+```bash
+VPOD=$(kubectl get pod -n <namespace> -l app=dpn-vault-https -o jsonpath='{.items[0].metadata.name}')
+
+# Check whether it's already initialised (skip straight to the token-recovery branch below if so)
+kubectl -n <namespace> exec "$VPOD" -- sh -c 'VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault status'
+```
+
+**If `Initialized` is `false`:**
+
+```bash
+kubectl -n <namespace> exec "$VPOD" -- \
+  sh -c 'VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true vault operator init' | tee vault-init.txt
+# Store the Root Token and Recovery Keys securely per your Organisation's secrets policy, then delete this file.
+
+ROOT_TOKEN=$(grep 'Initial Root Token' vault-init.txt | awk '{print $NF}')
+
+kubectl -n <namespace> exec "$VPOD" -- \
+  sh -c "VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN=$ROOT_TOKEN vault secrets enable -path=pki-client kv-v2"
+
+kubectl -n <namespace> exec "$VPOD" -- \
+  sh -c "VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN=$ROOT_TOKEN vault audit enable file file_path=stdout"
+
+# Store the root token in Key Vault — the bundle-load workflow (Step5 below / Step 3C on the
+# automated path) always needs it, even if you later move the Certificate Manager to AppRole (Step6).
+az keyvault secret set --vault-name <KEY_VAULT_NAME> --name VAULT-TOKEN --value "$ROOT_TOKEN" \
+  --expires "$(date -u -d '+365 days' '+%Y-%m-%dT%H:%M:%SZ')"
+```
+
+**If `Initialized` is already `true`** (e.g. re-running after a redeploy), just recover the existing token instead of re-initialising:
+
+```bash
+ROOT_TOKEN=$(az keyvault secret show --vault-name <KEY_VAULT_NAME> --name VAULT-TOKEN --query value -o tsv)
+```
+
+### Step5: Load the DSM-signed certificate bundle
+
+Once `vault-https` is actually deployed and unsealed, sign `certs/vault.csr` at the DSM Vault to get `certificate.pem` + `ca-chain.pem`, then load the bundle exactly as [Step6 of the ADO edition](../../azure-ado-beta/02-configuration/01-configure-dpn-vault-service.md#step6-load-the-dsm-signed-certificate-bundle) does — the `vault kv put pki-client/node-net/client/*` commands are identical on this path; only how you obtain the Vault token differs (the root token from Key Vault `VAULT-TOKEN`, where [Step 3B](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyml) or [Step4](#step4-initialise-vault-and-enable-kv-v2) stored it — the same token [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyml) uses on the automated path). Alternatively, set the `BOOTSTRAP_KEY` / `CERTIFICATE_PEM` / `CA_CHAIN_PEM` secrets and run Step 3C.
+
+### Step6: Configure AppRole authentication manually (optional)
+
+Recommended over leaving the Certificate Manager holding the Vault root token — see [Step 3E](#step-3e-configure-approle-authentication) for the full rationale. Without access to trigger the `dpn-gha-certificate-manager-role-id-creation.yaml` workflow, run the same `vault/setup-approle.sh` the automated workflow uses, directly against the Vault pod:
+
+```bash
+POD=$(kubectl get pod -n <namespace> -l app=dpn-vault-https -o jsonpath='{.items[0].metadata.name}')
+kubectl cp vault/setup-approle.sh "<namespace>/$POD:/tmp/setup-approle.sh"
+kubectl cp vault/certificate-manager-policy.hcl "<namespace>/$POD:/tmp/certificate-manager-policy.hcl"
+kubectl exec -n <namespace> "$POD" -- sh -c \
+  "VAULT_ADDR=https://127.0.0.1:8200 VAULT_SKIP_VERIFY=true VAULT_TOKEN=$ROOT_TOKEN sh /tmp/setup-approle.sh"
+```
+
+This prints a `role_id` (not sensitive — set as `vault.appRole.roleId` in the Certificate Manager's Helm values) and a `secret_id` (sensitive):
+
+```bash
+az keyvault secret set --vault-name <KEY_VAULT_NAME> --name VAULT-APPROLE-SECRET-ID --value <secret_id> \
+  --expires "$(date -u -d '+355 days' '+%Y-%m-%dT%H:%M:%SZ')"
+```
+
+Then follow [Configure DPN Certificate Manager, Step2](04-configure-dpn-certificate-manager.md#step2-configure-vault-authentication) to switch it over. **Point the Federator Gateway and REST Federator Gateway at this same `role_id`/`secret_id`** rather than provisioning separate identities for them — see [Step 3E](#step-3e-configure-approle-authentication) above.
+
+### Step7: Coordinated restart
+
+Because Vault, Keycloak, Kafka, and the Certificate Manager all derive from the **same** `dpn-root` CA in one pass, restart them together after the first run (or any password rotation) so every component picks up the new material at once:
+
+1. **Vault** — picks up `VAULT-TLS-CERT`/`VAULT-TLS-KEY` via CSI; restart the pod.
+2. **Certificate Manager** — trusts Vault via `cert-manager-truststore`; `kubectl rollout restart deployment/dpn-certificate-manager -n <namespace>`.
+3. **Keycloak** — `tlsSecretName=dpn-tls`, `KC_HTTPS_KEY_ALIAS=dpn-server`; keystore/truststore passwords now come from `tls-auth-secret`.
+4. **Kafka (both brokers) + both Federators** — mount `dpn-tls`; passwords from `tls-auth-secret`.
+5. **Federator Gateway HTTPS** — uses `dpn-tls`'s `keystore.jks` (alias `dpn-server`).
+6. **Observability gateways** (`ns-dpn-health-01`) — use `dpn-health-tls`; restart the `oauth2-proxy` releases.
+7. **Browser mTLS** (optional, for direct UI access) — import `ca/dpn-root.crt` as a trusted root, and install `dpn-client.p12` as the client certificate.
 
 ---
 

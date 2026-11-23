@@ -34,11 +34,14 @@ This document is the starting point for installing and deploying **DPN component
 
 The deployment uses the following repositories:
 
+- https://github.com/energy-dsi/dpn-authentication-service
 - https://github.com/energy-dsi/dpn-federator.git
 - https://github.com/energy-dsi/dpn-federator-certificate-manager.git
 - https://github.com/energy-dsi/dpn-data-pipelines.git
 - https://github.com/energy-dsi/dpn-file-scan-service.git
 - https://github.com/energy-dsi/dpn-health-monitoring-service.git
+- https://github.com/energy-dsi/dpn-rest-federator-gateway.git
+(optional — the REST/HTTPS alternative to the gRPC Federator Gateway)*
 
 DPN on Azure is a **containerised deployment**: every component runs from container images that DSI has already built and published to GitHub Container Registry (`ghcr.io/energy-dsi`). You do not build images or run CI, and you do not need your own container registry.
 
@@ -77,6 +80,9 @@ This component is responsible to maintain and recycle DPN certificates from DSM 
 
 **DPN Authentication Service**
 Deploys Keycloak, the platform's shared OAuth2/OIDC Identity Provider. Kafka brokers authenticate against it by default (`SASL_SSL`/`OAUTHBEARER`), and it also backs Keycloak SSO on the DPN observability UIs via the DPN Portal.
+
+**DPN REST Federator Gateway** *(optional)*
+A synchronous, HTTPS-based alternative to the gRPC Federator Gateway, for producers/consumers that need a request/response API instead of a streamed Kafka-to-Kafka pipeline. It reuses the same Vault, Certificate Manager, and Management Node infrastructure as the gRPC Federator Gateway and can be deployed alongside it. See [Configure DPN REST Federator Gateway](../02-configuration/06-configure-dpn-rest-federator-gateway.md).
 
 **DPN Data Pipeline Producer**
 - Files are extracted from the organisation's source storage location automatically on a scheduled basis
@@ -285,7 +291,7 @@ To restart a pod:
 kubectl -n <namespace> delete po/<pod_id>
 ```
 
-> **Note:** If the renewal job fails after the pods have been stopped for a period exceeding the renewal frequency (`cert.renewalRateMs`), the organisation's DPN administrator must raise a request with a new CSR to the DSM to obtain a new certificate bundle. Load the new bundle into the DPN Vault using the steps described in [Certificate Load Steps in Vault](../02-configuration/01-configure-dpn-vault-service.md#step-3c-configure-certificate-bundle-vault-load-bundle-cd).
+> **Note:** If the renewal job fails after the pods have been stopped for a period exceeding the renewal frequency (`cert.renewalRateMs`), the organisation's DPN administrator must raise a request with a new CSR to the DSM to obtain a new certificate bundle. Load the new bundle into the DPN Vault using the steps described in [Certificate Load Steps in Vault](../02-configuration/01-configure-dpn-vault-service.md#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml).
 
 ---
 
