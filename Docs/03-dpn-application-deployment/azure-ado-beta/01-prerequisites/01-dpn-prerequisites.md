@@ -30,7 +30,7 @@ This section lists the prerequisites that must be completed **before installing 
 
 The prerequisites are grouped into the following categories:
 
-- organisation prerequisites  
+- Organisation prerequisites  
 - Software prerequisites  
 - Service prerequisites  
 - Accessibility prerequisites  

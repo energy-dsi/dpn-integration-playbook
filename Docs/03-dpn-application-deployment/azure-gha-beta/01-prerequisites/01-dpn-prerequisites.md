@@ -33,7 +33,7 @@ This is the path for organisations deploying a DPN into their own **Azure enviro
 
 The prerequisites are grouped into the following categories:
 
-- organisation prerequisites  
+- Organisation prerequisites  
 - Software prerequisites  
 - Service prerequisites  
 - Accessibility prerequisites  
