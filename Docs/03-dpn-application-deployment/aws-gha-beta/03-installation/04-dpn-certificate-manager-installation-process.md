@@ -105,7 +105,7 @@ Go to **Actions → DPN CD - Certificate Manager → Run workflow**, and supply:
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `aws` |
 | `imageTag` | The image tag pushed in Step2a |
-| `imageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`) — leave blank to use the environment's configured repository |
+| `imageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`) — leave blank to use the environment's configured repository |
 
 Before deploying, the workflow reads the Certificate Manager's AppRole `role_id` from Secrets Manager (`dpn/<environment>-<cluster>/certificate-manager/VAULT_APPROLE_ROLE_ID`) and passes it to Helm as `--set vault.appRole.roleId`. It then checks that the `tls-auth-secret` Kubernetes secret exists in the namespace and stops with a clear error if it does not (run `dpn-gha-tls-cd.yml` first). On success, the deployed image digest is captured as the `deployed-image-digest` workflow artifact.
 

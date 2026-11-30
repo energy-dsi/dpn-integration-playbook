@@ -52,7 +52,7 @@ Ensure the following are in place **before** deploying the Certificate Manager:
 | # | Prerequisite | Notes |
 |---|--------------|-------|
 | 1 | **DPN Vault deployed, initialised, and loaded** | Vault running over HTTPS, KV v2 enabled at `pki-client`, and the certificate bundle loaded into `pki-client/node-net/client/*`. See [Configure DPN Vault Service](01-configure-dpn-vault-service.md) |
-| 2 | **`cert-manager-truststore` and `tls-auth-secret` Kubernetes secrets present** | `cert-manager-truststore` holds `truststore.jks` used to trust the Vault HTTPS endpoint; `tls-auth-secret` holds its password (`TRUSTSTORE_PASSWORD`), which the Deployment reads directly. Both are created by `dpn-gha-tls-cd.yaml`; `dpn-gha-vault-tls-bootstrap-cd.yaml` creates `cert-manager-truststore` only — see [Configure DPN Vault Service, Step 3A](01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyml) |
+| 2 | **`cert-manager-truststore` and `tls-auth-secret` Kubernetes secrets present** | `cert-manager-truststore` holds `truststore.jks` used to trust the Vault HTTPS endpoint; `tls-auth-secret` holds its password (`TRUSTSTORE_PASSWORD`), which the Deployment reads directly. Both are created by `dpn-gha-tls-cd.yml`; `dpn-gha-vault-tls-bootstrap-cd.yaml` creates `cert-manager-truststore` only — see [Configure DPN Vault Service, Step 3A](01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml) |
 | 3 | **Vault credentials available** | The Vault auth credential in Key Vault — `VAULT-APPROLE-SECRET-ID` (when `vault.authentication: APPROLE`) or `VAULT-TOKEN` (root token, when `TOKEN`) — see [Step2: Configure Vault Authentication](#step2-configure-vault-authentication) and [Step3b](#step3b-configure-secrets) |
 | 4 | **AKS cluster** + a user-assigned managed identity that can read those Key Vault secrets | Used by the chart's Azure Key Vault `SecretProviderClass` (`useVMManagedIdentity`, `keyvault.clientID`) when `keyvault.enabled: true` |
 | 5 | **OAuth2 client ID and Management Node URL** | Received from DSM during onboarding to establish the DPN connection — authentication is JWT-based, no client secret is issued |
@@ -69,7 +69,7 @@ The Certificate Manager reads and writes its certificate material directly in Va
 
 | Method | `vault.authentication` | Notes |
 |--------|------------------------|-------|
-| Root token | `TOKEN` | The token has full access to Vault; see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml) |
+| Root token | `TOKEN` | The token has full access to Vault; see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml) |
 | AppRole | `APPROLE` | The chart itself defaults to `APPROLE`, and scoped, short-lived credentials are the recommended design (the shipped Azure values files use `APPROLE`). The provisioning workflow, `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**) in the `dpn-federator-certificate-manager` repository, takes `environment`, `cluster` and `cloud: azure` — see below |
 
 `dpn-gha-certificate-manager-role-id-creation.yaml` resolves the Vault pod (`app=dpn-vault-https`), reads the admin token from Key Vault (`VAULT-TOKEN` in `KEY_VAULT_NAME`), and runs `vault/setup-approle.sh` with `vault/certificate-manager-policy.hcl` inside the Vault pod to enable the `approle` auth method, write a least-privilege policy scoped to the Certificate Manager's own paths, create/update its AppRole role, and publish the generated **secret-id**. On Azure:
@@ -122,6 +122,7 @@ DSI proposes only the selective changes below; other parameters may be customise
 |-----------|---------|-----------------------|
 | `namespace` | Kubernetes namespace | `ns-dpn-01` |
 | `image.repository` | Complete URL of the Certificate Manager image | `ghcr.io/energy-dsi/dpn-federator-certificate-manager` |
+| `imagePullSecret` | Name of the image pull secret the pod uses (chart default `ghcr-pull-secret`, the secret created for GHCR access); `imagePullSecrets` (list), if set, takes precedence | `ghcr-pull-secret` |
 | `managementNode.baseUrl` | DSI DSM Management Node URL for your environment | `https://management.dsm01.dsiXXX.neso.energy` |
 
 **OAuth2 (Management Node authentication)**
@@ -232,9 +233,9 @@ Trigger it via **Actions → DPN CD - Certificate Manager → Run workflow**. Th
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` |
 | `imageTag` | Tag of the Certificate Manager image to deploy — from the CI build or the prebuilt DSI image (required, no default) |
-| `imageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`) |
+| `imageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`) |
 
-> **Note (Vault dependency):** Deploy the Certificate Manager only after Vault is fully set up — this workflow does not initialise Vault itself; that happens in [Step 3B of the Vault workflow](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml). If Vault's KV v2 engine is not yet enabled, the renewal/sync jobs will fail until it is.
+> **Note (Vault dependency):** Deploy the Certificate Manager only after Vault is fully set up — this workflow does not initialise Vault itself; that happens in [Step 3B of the Vault workflow](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml). If Vault's KV v2 engine is not yet enabled, the renewal/sync jobs will fail until it is.
 
 ---
 

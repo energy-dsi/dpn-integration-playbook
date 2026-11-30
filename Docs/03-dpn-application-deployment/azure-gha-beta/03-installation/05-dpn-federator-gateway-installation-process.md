@@ -114,7 +114,7 @@ Go to **Actions → DPN CD - Federator Gateway → Run workflow** in `dpn-federa
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `dev`) |
+| `environment` | `dev` / `test` (default `test`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws`, so select `azure` explicitly) |
 | `imageTag` | The Federator image tag to deploy — **required**, no default; applied to both the Federator Server and Client |
@@ -152,7 +152,7 @@ The kafka-ui is reachable using the following FQDN
 https://`<kafka-ui load balancer ip>`:8086
 ```
 
-The login would require nginx proxy authentication credentials to be provided. 
+Kafka UI is served over HTTPS (`kafkaUI.tls.enabled: true` in the checked-in values files) and signs users in through Keycloak OIDC (`kafkaUI.oidcRbac.enabled: true`; `dpnadmin` = full access, `dpnreader` = view-only) - no nginx proxy credentials are needed.
 Once the Kafka-UI is open, follow the required topic creation mentioned in `Configure Data Store` step in [Kafka Topic installation](../02-configuration/07-configure-dpn-data-pipelines.md)
 
 For more details on kafka-ui interface refer to [Kafka UI Operations](../../../05-dpn-user-interfaces/04-kafka-ui-operations.md)

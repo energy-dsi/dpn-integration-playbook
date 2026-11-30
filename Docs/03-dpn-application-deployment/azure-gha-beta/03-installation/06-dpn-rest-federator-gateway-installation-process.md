@@ -127,7 +127,7 @@ Go to **Actions → DPN CD - REST Federator Gateway → Run workflow** (`.github
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `dev`) |
+| `environment` | `dev` / `test` (default `test`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws`, so select it explicitly) |
 | `imageTag` | The REST Federator Server image tag to deploy (required) |
@@ -180,7 +180,7 @@ Go to **Actions → DPN CD - Demo Runner → Run workflow** (`.github/workflows/
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `dev`) |
+| `environment` | `dev` / `test` (default `test`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws`, so select it explicitly) |
 | `imageTag` | Tag of the Demo Runner images to deploy (required) |

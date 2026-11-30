@@ -53,7 +53,7 @@ Ensure the following are in place **before** deploying the Certificate Manager:
 | # | Prerequisite | Notes |
 |---|--------------|-------|
 | 1 | **DPN Vault deployed, initialised, and loaded** | Vault running over HTTPS, KV v2 enabled at `pki-client`, and the certificate bundle loaded into `pki-client/node-net/client/*`. See [Configure DPN Vault Service](01-configure-dpn-vault-service.md) |
-| 2 | **`cert-manager-truststore` and `tls-auth-secret` Kubernetes secrets present** | `cert-manager-truststore` holds `truststore.jks` used to trust the Vault HTTPS endpoint; `tls-auth-secret` holds its password (`TRUSTSTORE_PASSWORD`). Both are created automatically by the `dpn-gha-tls-cd.yml` workflow — see [Configure DPN Vault Service, Step 3A](01-configure-dpn-vault-service.md#step-3a-configure-vault-tls-dpn-tls-cdyaml) |
+| 2 | **`cert-manager-truststore` and `tls-auth-secret` Kubernetes secrets present** | `cert-manager-truststore` holds `truststore.jks` used to trust the Vault HTTPS endpoint; `tls-auth-secret` holds its password (`TRUSTSTORE_PASSWORD`). Both are created automatically by the `dpn-gha-tls-cd.yml` workflow — see [Configure DPN Vault Service, Step 3A](01-configure-dpn-vault-service.md#step-3a-configure-vault-tls-dpn-gha-tls-cdyml) |
 | 3 | **Vault credentials available** | The AppRole `role_id`/`secret_id` from `dpn-gha-certificate-manager-role-id-creation.yaml` (when `vault.authentication: APPROLE`) and `VAULT_TOKEN` (root token) in Secrets Manager — see [Step2: Configure Vault Authentication](#step2-configure-vault-authentication) and [Step3b](#step3b-configure-secrets) |
 | 4 | **EKS cluster** + an IRSA-annotated ServiceAccount | Required when `secretsManager.enabled: true` (native AWS Secrets Manager) |
 | 5 | **OAuth2 client ID and Management Node URL** | Received from DSM during onboarding to establish the DPN connection. The shipped AWS values files use `oauth2.authMode: private_key_jwt` |
@@ -71,7 +71,7 @@ The Certificate Manager reads and writes its certificate material directly in Va
 
 | Method | `vault.authentication` | Notes |
 |--------|------------------------|-------|
-| Root token | `TOKEN` | The token has full access to Vault; see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml) |
+| Root token | `TOKEN` | The token has full access to Vault; see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml) |
 | AppRole | `APPROLE` | The chart itself defaults to `APPROLE`, and scoped, short-lived credentials are the recommended design (the shipped AWS values files use `APPROLE`). The provisioning workflow, `dpn-gha-certificate-manager-role-id-creation.yaml` (**DPN CD - Certificate Manager Role ID Creation (Vault AppRole Setup)**), takes `component` (`certificate-manager` — the only option in this repository's copy), `environment`, `cluster` and `cloud: aws` — see below |
 
 `dpn-gha-certificate-manager-role-id-creation.yaml` runs `vault/setup-approle.sh` with `vault/certificate-manager-policy.hcl` inside the Vault pod (using the admin root token read from `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN` in Secrets Manager) to enable the `approle` auth method, write a least-privilege policy scoped to the selected component's own paths, create/update its AppRole role, and publish the generated credentials. On AWS it stores both values in Secrets Manager:
@@ -163,7 +163,8 @@ DSI proposes only the selective changes below; other parameters may be customise
 |-----------|---------|-----------------------|
 | `serviceAccount.create` | Create the IRSA-annotated ServiceAccount | `true` |
 | `serviceAccount.name` | ServiceAccount name (default `dpn-certificate-manager`) | `dpn-certificate-manager` |
-| `imagePullSecrets` | Image pull secrets for the pod (default `[]`) | `- name: ghcr-pull-secret` |
+| `imagePullSecret` | Name of the image pull secret the pod uses (chart default `ghcr-pull-secret`, the secret created for GHCR access) | `ghcr-pull-secret` |
+| `imagePullSecrets` | List form of the above (default `[]`); takes precedence over `imagePullSecret` when set | `- name: ghcr-pull-secret` |
 | `serviceAccount.irsaRoleArn` | IAM role ARN whose trust policy scopes `sts:AssumeRoleWithWebIdentity` to `system:serviceaccount:<namespace>:<serviceAccount.name>`, granting Secrets Manager `GetSecretValue`. The AWS values files reuse the Vault role (`dpn-vault-kms-unseal-role`) — see [IAM role](#iam-role-for-the-certificate-manager-serviceaccount) | `arn:aws:iam::<account-id>:role/dpn-vault-kms-unseal-role` |
 
 **AWS Secrets Manager** (native AWS backend — only used when `secretsManager.enabled: true`)
@@ -247,7 +248,7 @@ When `cloudProvider: aws` and `secretsManager.enabled: true`, the chart renders 
 
 | Secrets Manager entry (under `secretPrefix/`) | Kubernetes secret / key | Purpose |
 |---|---|---|
-| `VAULT_TOKEN` | `VAULT_TOKEN` | Root token of the DPN HashiCorp Vault — always pulled, and used while `vault.authentication: TOKEN`. Kept in sync from `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN` by `dpn-gha-vault-https-cd.yaml` (see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml)) |
+| `VAULT_TOKEN` | `VAULT_TOKEN` | Root token of the DPN HashiCorp Vault — always pulled, and used while `vault.authentication: TOKEN`. Kept in sync from `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN` by `dpn-gha-vault-https-cd.yaml` (see [Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)) |
 | `VAULT_APPROLE_SECRET_ID` *(only when `vault.authentication: APPROLE`)* | `VAULT_APPROLE_SECRET_ID` | AppRole secret-id, from `dpn-gha-certificate-manager-role-id-creation.yaml` (see [Step2](#step2-configure-vault-authentication)) |
 
 > **Not pulled from Secrets Manager.** The Vault truststore password is read directly from the `tls-auth-secret` Kubernetes secret (key `TRUSTSTORE_PASSWORD`, created by `dpn-gha-tls-cd.yml`) into `VAULT_SSL_TRUST_STORE_PASSWORD` and `OTEL_TRUSTSTORE_PASSWORD`. When `otel.oauth2.enabled` is `true`, `OTEL_OAUTH2_CLIENT_SECRET` comes from `dpn-keycloak-secrets` (key `KC_SERVICE_CLIENT_SECRET`). The `MTLS_KEYSTORE_PASSWORD` / `MTLS_TRUSTSTORE_PASSWORD` entries are no longer read, because the mTLS keystore/truststore use an ephemeral in-memory password. `OAUTH2_CLIENT_SECRET` is not read either, because the shipped values use `oauth2.authMode: private_key_jwt`.
@@ -281,9 +282,9 @@ Trigger it via **Actions → DPN CD - Certificate Manager → Run workflow**. Th
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `aws` |
 | `imageTag` | Tag of the Certificate Manager image to deploy — from the CI build or the prebuilt DSI image (required, no default) |
-| `imageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`, e.g. `certificate-manager`) — leave blank to use the environment's configured repository |
+| `imageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`, e.g. `certificate-manager`) — leave blank to use the environment's configured repository |
 
-> **Note (Vault dependency):** Deploy the Certificate Manager only after Vault is fully set up — this workflow does not initialise Vault itself; that happens in [Step 3B of the Vault workflow](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-vault-https-cdyml). If Vault's KV v2 engine is not yet enabled, the renewal/sync jobs will fail until it is. On AWS, also run the AppRole setup ([Step2](#step2-configure-vault-authentication)) first, or the **Fetch Vault AppRole Role ID (AWS)** step fails.
+> **Note (Vault dependency):** Deploy the Certificate Manager only after Vault is fully set up — this workflow does not initialise Vault itself; that happens in [Step 3B of the Vault workflow](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml). If Vault's KV v2 engine is not yet enabled, the renewal/sync jobs will fail until it is. On AWS, also run the AppRole setup ([Step2](#step2-configure-vault-authentication)) first, or the **Fetch Vault AppRole Role ID (AWS)** step fails.
 
 ---
 ## Review Notes

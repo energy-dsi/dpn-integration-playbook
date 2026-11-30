@@ -19,7 +19,7 @@ This section describes how to configure and deploy the **DPN File Scan Service**
 
 ## Overview
 
-The DPN File Scan Service is a FastAPI application that runs as a single EKS Deployment. GuardDuty Malware Protection scans every object landed in the inbound ("raw"/quarantine) S3 bucket; on completion it publishes a scan-result event to an SNS topic, which fans out to an SQS queue the service long-polls. For files scanned clean, the service copies the object to the outbound ("stage") bucket and deletes it from the inbound bucket; for files flagged with threats, the object is deleted from inbound and a `malicious_files` metric is incremented.
+The DPN File Scan Service is a FastAPI application that runs as a single EKS Deployment. GuardDuty Malware Protection scans every object landed in the inbound ("raw"/quarantine) S3 bucket; on completion it publishes a scan-result event to an SNS topic, which fans out to an SQS queue the service long-polls. For files scanned clean, the service copies the object to the outbound ("stage") bucket and deletes it from the inbound bucket; for files flagged with threats, the object is copied to the quarantine bucket (`env.quarantineBucket`), deleted from inbound, and a `malicious_files` metric is incremented.
 
 **Deployment and part of the AWS prerequisite setup both use pipelines.** `dpn-gha-file-scan-cd.yaml` deploys this service via Helm. `dpn-gha-file-scan-prerequisites-cd.yaml` also runs on `cloud: aws`: it creates the IRSA role (`dpn-file-scan-service-secrets-role`) and seeds the two Secrets Manager entries (`FILESCAN_CLIENT_ID`/`FILESCAN_CLIENT_SECRET`, with a `REPLACE_ME` placeholder value on first creation) and verifies the SNS→SQS→GuardDuty wiring — but it does **not** create the SNS topic, SQS queue, or GuardDuty Malware Protection plan themselves. The SNS/SQS/GuardDuty setup in [Step2](#step2-aws-resource-setup-snssqsguardduty) stays a required manual step regardless.
 
@@ -44,6 +44,7 @@ The File Scan Service requires an IAM role (via IRSA — IAM Roles for Service A
 |---|---|---|
 | `s3:GetObject`, `s3:GetObjectTagging`, `s3:DeleteObject`, `s3:ListBucket` | `<inbound-bucket>` and `<inbound-bucket>/*` | Read the scanned object (and its GuardDuty scan-result tag) to copy it out, then remove it from inbound once handled |
 | `s3:GetObject`, `s3:PutObject`, `s3:PutObjectTagging`, `s3:ListBucket` | `<outbound-bucket>` and `<outbound-bucket>/*` | Write the clean copy |
+| `s3:PutObject` | `<quarantine-bucket>/*` | Write the quarantined copy of a malicious object before it is removed from inbound |
 | `sqs:GetQueueUrl`, `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` | the scan-results SQS queue | Resolve the queue URL, long-poll and acknowledge scan-result events |
 | `secretsmanager:GetSecretValue`, `secretsmanager:DescribeSecret` | `arn:aws:secretsmanager:<region>:<account-id>:secret:dpn/<environment>-<cluster>/file-scan-service/*` | Lets the AWS Secrets Store CSI driver read `FILESCAN_CLIENT_ID`/`FILESCAN_CLIENT_SECRET` for this ServiceAccount |
 
@@ -101,6 +102,11 @@ Permission policy (`dpn-file-scan-service-permissions.json`), matching the table
     },
     {
       "Effect": "Allow",
+      "Action": ["s3:PutObject"],
+      "Resource": "arn:aws:s3:::<quarantine-bucket>/*"
+    },
+    {
+      "Effect": "Allow",
       "Action": ["sqs:GetQueueUrl", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
       "Resource": "arn:aws:sqs:<region>:<account-id>:<scan-results-queue>"
     }
@@ -123,11 +129,11 @@ aws iam put-role-policy \
 
 No AWS access key/secret is configured directly — the container relies on the IRSA role attached to its ServiceAccount, falling back to boto3's default credential chain.
 
-> **Note:** `dpn-gha-file-scan-prerequisites-cd.yaml` (run with `cloud: aws`) can create this role for you — idempotently, under the fixed name `dpn-file-scan-service-secrets-role`, with the inline policy `dpn-file-scan-service-permissions` — with the trust policy and permissions above already attached (bucket and queue names come from `FILESCAN_SOURCE_BUCKET`, `FILESCAN_DEST_BUCKET` and `FILESCAN_SQS_QUEUE_NAME` in the config JSON). On re-run it updates the trust policy and permissions of the existing role. Set `serviceAccount.irsaRoleArn` in [Step4](#step4-configure-helm-chart-files) to the resulting ARN (printed at the end of the step) either way.
+> **Note:** `dpn-gha-file-scan-prerequisites-cd.yaml` (run with `cloud: aws`) can create this role for you — idempotently, under the fixed name `dpn-file-scan-service-secrets-role`, with the inline policy `dpn-file-scan-service-permissions` — with the trust policy and permissions above already attached (bucket and queue names come from `FILESCAN_SOURCE_BUCKET`, `FILESCAN_DEST_BUCKET` and `FILESCAN_SQS_QUEUE_NAME` in the config JSON). On re-run it updates the trust policy and permissions of the existing role. The workflow's inline policy covers only the inbound and outbound buckets, not the quarantine bucket, so add the quarantine `s3:PutObject` statement above to the role yourself. Set `serviceAccount.irsaRoleArn` in [Step4](#step4-configure-helm-chart-files) to the resulting ARN (printed at the end of the step) either way.
 
 ## Step2: AWS Resource Setup (SNS/SQS/GuardDuty)
 
-**Create the inbound and outbound S3 buckets first.** Neither `dpn-gha-file-scan-prerequisites-cd.yaml` nor `dpn-gha-file-scan-cd.yaml` creates them; the prerequisites workflow assumes both already exist. The inbound bucket is the one GuardDuty scans (`FILESCAN_SOURCE_BUCKET`), and the outbound bucket receives the clean copy (`FILESCAN_DEST_BUCKET`). The outbound bucket is also the data pipeline's consumer *stage* bucket, so create it here and the data pipeline reuses it. Bucket names are global across AWS, so use the `<account-id>`/`<region>` suffix:
+**Create the inbound, outbound and quarantine S3 buckets first.** Neither `dpn-gha-file-scan-prerequisites-cd.yaml` nor `dpn-gha-file-scan-cd.yaml` creates them; the prerequisites workflow assumes the inbound and outbound buckets already exist, and nothing reads the quarantine bucket name from the config JSON (it is only the `env.quarantineBucket` Helm value). The inbound bucket is the one GuardDuty scans (`FILESCAN_SOURCE_BUCKET`), and the outbound bucket receives the clean copy (`FILESCAN_DEST_BUCKET`). The outbound bucket is also the data pipeline's consumer *stage* bucket, so create it here and the data pipeline reuses it. Bucket names are global across AWS, so use the `<account-id>`/`<region>` suffix:
 
 ```bash
 AWS_REGION=<region>        # must not be us-east-1 (it rejects LocationConstraint)
@@ -149,9 +155,12 @@ create_bucket "dp-consumer-raw-${ENV}-${NN}-${ACCOUNT_ID}-${AWS_REGION}"
 
 # Outbound (stage): clean files are copied here, the data pipeline consumer reads from it
 create_bucket "dpn-${ENV}-${NN}-dp-consumer-stage-${ACCOUNT_ID}-${AWS_REGION}"
+
+# Quarantine: files GuardDuty flags as malicious are copied here (env.quarantineBucket)
+create_bucket "dpn-${ENV}-${NN}-dp-consumer-quarantine"
 ```
 
-Put the two names in `FILESCAN_SOURCE_BUCKET` and `FILESCAN_DEST_BUCKET` in the config JSON ([Step3a](#step3a-configure-environment-json-file)), and in the `<inbound-bucket>` / `<outbound-bucket>` placeholders of the Step1 policy. Check: `aws s3api head-bucket --bucket <bucket-name>` returns no error.
+Put the two names in `FILESCAN_SOURCE_BUCKET` and `FILESCAN_DEST_BUCKET` in the config JSON ([Step3a](#step3a-configure-environment-json-file)), and in the `<inbound-bucket>` / `<outbound-bucket>` placeholders of the Step1 policy; put the quarantine bucket name in `env.quarantineBucket` ([Step4](#step4-configure-helm-chart-files)) and the `<quarantine-bucket>` placeholder. Check: `aws s3api head-bucket --bucket <bucket-name>` returns no error.
 
 Create the SNS topic and SQS queue GuardDuty publishes scan results to, and subscribe the queue to the topic. The names below are the `dev-dpn01` ones; use the same names for `FILESCAN_SNS_TOPIC_NAME` and `FILESCAN_SQS_QUEUE_NAME` in the environment config file `.github/config/aws/<environment>-<cluster>.json` (e.g. `.github/config/aws/dev-dpn01.json` — see [Step3a](#step3a-configure-environment-json-file) for all `FILESCAN_*` keys) and for `env.sqsQueueName` in the Helm values:
 
@@ -270,6 +279,7 @@ The following values to be modified in that file
 | env.awsRegion | AWS region the S3/SQS resources live in |
 | env.sourceBucket | S3 bucket GuardDuty scans (inbound). Passed to the container as `S3_BUCKET_INBOUND` |
 | env.destBucket | S3 bucket clean files are copied to (outbound). Passed to the container as `S3_BUCKET_OUTBOUND` |
+| env.quarantineBucket | S3 bucket malicious files are copied to before removal from inbound (chart default `""`; e.g. `dpn-dev-01-dp-consumer-quarantine`). Passed to the container as `S3_BUCKET_QUARANTINE` |
 | env.sqsQueueName | The **plain queue name** (not the queue URL) from [Step2](#step2-aws-resource-setup-snssqsguardduty) — the app resolves the URL itself via `boto3`'s `get_queue_url`. Passed to the container as `SQS_QUEUE` |
 | env.cloudprovidertype | `AWS`. Passed to the container as `CLOUD_PROVIDER_TYPE` |
 | env.otelEndpoint | OTel collector's OTLP endpoint (passed as `OTEL_EXPORTER_OTLP_ENDPOINT`), e.g. `https://dpn-otel-collector.ns-dpn-health-01.svc.cluster.local:4318` |

@@ -71,16 +71,17 @@ Root-Repository
 
 | Key | Where | Description | Example (placeholder) |
 |-----|-------|-------------|-----------------------|
-| `IMAGE_REGISTRY` | `env:` block of `.github/workflows/dpn-gha-data-pipelines-cd.yaml` | Base container registry the data pipeline images are pulled from | `ghcr.io/energy-dsi` (or your own, for example `<account-id>.dkr.ecr.<region>.amazonaws.com`) |
-| `imageRegistry` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Registry the self-service application image is pulled from | `ghcr.io/energy-dsi` |
-| `imageName` / `imageTag` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Self-service application image name and default tag | `dpn-self-service` / `1.0.0` |
-| `env.DPN_IMAGE_REGISTRY` | Not in the values file. `dpn-gha-self-service-cd.yaml` sets it from `IMAGE_REGISTRY` in `.github/config/aws/<environment>-<cluster>.json` | Registry the service uses for the pipeline images it deploys. Keep it consistent with `imageRegistry` above | `ghcr.io/energy-dsi` |
+| `IMAGE_REGISTRY` | `.github/config/aws/<environment>-<cluster>.json` | Base container registry the data pipeline images are pulled from. Both CD workflows pass it to the consumer charts (and `dpn-gha-data-pipelines-cd.yaml` to its chart) as `imageRegistry`, overriding the chart's own value | `ghcr.io/energy-dsi` (or your own, for example `<account-id>.dkr.ecr.<region>.amazonaws.com`) |
+| `imageRegistry` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Registry the self-service application image is pulled from. The workflow does not override it for the self-service release | `ghcr.io/energy-dsi` |
+| `imageName` / `imageTag` | Workflow inputs `selfServiceImagePath` / `imageTag` of `dpn-gha-self-service-cd.yaml` (chart defaults `dpn-self-service` / `1.0.0`; the values file may also set them) | Self-service application image path and tag. The workflow always sets both | `dpn-self-service` / `1.0.1` |
+| `env.DPN_IMAGE_REGISTRY` / `env.DPN_IMAGE_TAG` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Registry and tag the service uses for the producer images it creates. The workflow does not set them; the chart default tag is `latest`. Keep the registry consistent with `imageRegistry` above | `ghcr.io/energy-dsi` / `latest` |
 | `env.DPN_IMAGE_PULL_SECRET` / `imagePullSecretName` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Pull secret used by the UI and by the pods it creates. Must match the secret from [STEP-02](#step-02-secrets-table) | `ghcr-pull-secret` |
 | `env.DPN_PRODUCER_SERVICE_ACCOUNT` | `service/charts/values/aws/<environment>-<cluster>.yaml` | ServiceAccount given to the producer pods the UI creates. It must be covered by the IRSA role trust policy in [STEP-03](#step-03-iam-role-for-s3-access-irsa) | `dpn-self-service` |
 | `awsRegion` / `awsEndpointUrl` | `service/charts/values/aws/<environment>-<cluster>.yaml` | AWS region and S3 endpoint the service uses | `<region>` / `https://s3.<region>.amazonaws.com` |
 | `persistence.storageClassName` | `service/charts/values/aws/<environment>-<cluster>.yaml` | StorageClass for the service PVC | `gp3` |
 | `env.DPN_REGISTRY_BACKUP_CONTAINER` | `service/charts/values/aws/<environment>-<cluster>.yaml` | S3 bucket that `service/registry_backup.py` mirrors the self-service registry to for disaster recovery | `<registry-backup-bucket-name>` |
 | `serviceAccount.irsaRoleArn` | `service/charts/values/aws/<environment>-<cluster>.yaml` | IAM role ARN the self-service `ServiceAccount` assumes through IRSA, with access to the data pipeline S3 buckets | `arn:aws:iam::<account-id>:role/<irsa-role-name>` |
+| `oauth2Proxy.keycloak.publicUrl` / `internalUrl` | `service/charts/values/aws/<environment>-<cluster>.yaml` | Keycloak base URLs used by the login proxy: `publicUrl` is followed by the browser, `internalUrl` is used for in-cluster token and key calls. The shipped files point both at `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443`; set them to your Keycloak address | `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443` |
 | `loadBalancer.loadBalancerIP` | `service/charts/values.yaml` | Optional static IP for the internal LoadBalancer in front of the self-service UI. Leave it empty on EKS to let AWS allocate the address | `<static-ip>` |
 
 ---

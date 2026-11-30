@@ -22,6 +22,8 @@ It comprises the following components: Kafka, OpenSearch, an OpenTelemetry Colle
 
 Access to the UIs is role-based. Two Keycloak realm roles are used: dpnadmin (view and edit) and dpnreader (view only). Users must be created with the relevant role to access the UI components.
 
+Perses is provisioned with a ready-made dashboard, **DPN Data Pipeline Metrics** (project `dpn-monitoring`), showing producer, consumer, file-scan and federator throughput, latency and failures (filterable by component, environment and cluster), plus collapsed OTel Collector and Prometheus health sections. The dashboard and the default `prometheus` datasource (`provisioning.datasourceUrl`, default `http://dpn-prometheus-health-ui:9081` in `charts/perses/values.yaml`) are delivered by the Perses chart's `dpn-perses-provisioning` ConfigMap; no manual setup is needed. The Perses Deployment uses the `Recreate` update strategy because its `dpn-perses-data` volume is `ReadWriteOnce`.
+
 ---
 
 ## Continuous Deployment (CD)

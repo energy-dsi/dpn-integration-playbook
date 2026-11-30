@@ -111,9 +111,9 @@ Go to **Actions → DPN CD - Vault HTTPS → Run workflow** and supply:
 | `cluster` | `dpn01` / `dpn02` (DSI provides two dpn configurations per environment. Organisations may keep only one such as dpn01 to run a single DPN cluster) |
 | `cloud` | `azure` |
 | `vaultImageTag` | Release version or image tag to pull from GHCR — default `1.16` |
-| `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`, e.g. `vault`) — leave blank to use the environment's configured repository |
+| `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`, e.g. `vault`) — leave blank to use the environment's configured repository |
 | `runVaultInit` | Enable KV v2 + audit logging — default `true`, safe to re-run |
-| `storeRootTokenInAkv` | `true` on the first deploy, so the bundle-load workflow can read the root token |
+| `storeRootTokenInSecretsBackend` | `true` on the first deploy, so the bundle-load workflow can read the root token |
 
 > **Prerequisite:** Azure Key Vault auto-unseal must already be configured — see [Configure DPN Vault Service, Step 1](../02-configuration/01-configure-dpn-vault-service.md#step-1-prerequisites-before-vault-can-be-deployed) — otherwise this workflow's Vault Init step will fail against a sealed Vault.
 

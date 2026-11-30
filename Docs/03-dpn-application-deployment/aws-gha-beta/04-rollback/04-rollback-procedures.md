@@ -163,7 +163,7 @@ In the 2.1.0 Self-Service design the Data Pipeline is three Helm releases in `ns
 
 ### Strategy 1 — Redeploy a Previous Build via the Standard CD Workflow
 
-Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`dpn-gha-self-service-cd.yaml`) — the same workflow used for every normal deployment, not a rollback-specific one — select `environment` and `cluster`, and set `imageTag` to a previous, known-good tag. All three releases are redeployed with that tag. See [Execute Data Pipeline CD Workflow](../03-installation/07-dpn-data-pipeline-installation-process.md#step2c-execute-data-pipeline-cd-workflow) for the full list of inputs.
+Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`dpn-gha-self-service-cd.yaml`) — the same workflow used for every normal deployment, not a rollback-specific one — select `environment`, `cluster` and `cloud`, and set `imageTag` (Self-Service) and `consumerImageTag` (both consumer extractors) to a previous, known-good tag. All three releases are redeployed with those tags. See [Execute Data Pipeline CD Workflow](../03-installation/07-dpn-data-pipeline-installation-process.md#step2c-execute-data-pipeline-cd-workflow) for the full list of inputs.
 
 **Finding a previous tag:** the CI image tag is the CI run number. Check the GHCR package page for the image, or if pushing to your own ECR:
 
@@ -272,6 +272,8 @@ helm rollback vault-https <rollbackRevision> -n ns-dpn-01
 helm rollback vault <rollbackRevision> -n ns-dpn-01        # only if dpn-gha-vault-cd.yaml was used
 ```
 
+**Shared DPN instances (`02`..`N`).** To roll back only the additional instances, run **DPN Rollback - Certificate Manager (shared)** — `dpn-gha-shared-certificate-manager-rollback.yaml` — with `totalDpnCount` (includes the primary; minimum `2`), `component` (`certificate-manager` or `vault-https`, rolling back `dpn-certificate-manager-0N` / `vault-https-0N`) and optional `revisions` (for example `02=5,03=7`; blank or unlisted = previous stable revision). The primary release is never touched.
+
 **Neither strategy rolls back Vault's contents** — the certificate manager's deployment revision is independent of what's stored in Vault. If the problem is the *certificate bundle itself* rather than the certificate manager's code, see [Disaster Recovery Considerations](#disaster-recovery-considerations).
 
 **Verification:**
@@ -354,7 +356,7 @@ The Authentication Service is the single Helm release `dpn-keycloak` (Keycloak p
 
 **Strategy 1 — standard CD workflow:** re-run `dpn-gha-keycloak-cd.yaml` (**DPN CD - Keycloak**) with an older `keycloakImageTag` (and `postgresImageTag`, if that changed).
 
-**Strategy 2 — Helm revision rollback:** run **DPN Rollback - Keycloak** (`dpn-gha-keycloak-rollback.yaml`, see [Rollback Workflows](#rollback-workflows)) with `confirm: dpn-keycloak`, or manually:
+**Strategy 2 — Helm revision rollback:** run **DPN Rollback - Keycloak** (`dpn-gha-keycloak-rollback.yaml`, see [Rollback Workflows](#rollback-workflows)) with `environment`, `cluster`, `cloud: aws`, `targetRevision` (`0` = previous stable revision) and `confirm: dpn-keycloak`, or manually:
 
 ```bash
 helm history dpn-keycloak -n ns-dpn-01

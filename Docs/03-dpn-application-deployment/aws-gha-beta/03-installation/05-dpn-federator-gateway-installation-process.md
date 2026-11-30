@@ -132,7 +132,7 @@ Go to **Actions → DPN CD - Federator Gateway → Run workflow**, and supply:
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `aws` (default; the workflow also offers `azure` and `gcp`) |
 | `imageTag` | The image tag pushed in Step2a — **required**, no default; applied to both the Federator Server and Client |
-| `serverImageRepository` | Optional — Server image path after the config JSON's `IMAGE_REGISTRY` (e.g. `ghcr.io/energy-dsi`; e.g. `dpn-federator-server`); leave blank to use the values file's repository |
+| `serverImageRepository` | Optional — Server image path after the config JSON's `IMAGE_REGISTRY` (`ghcr.io/energy-dsi` in the checked-in config files; e.g. `dpn-federator-server`); leave blank to use the values file's repository |
 | `clientImageRepository` | Optional — Client image path after `IMAGE_REGISTRY` (e.g. `dpn-federator-client`); leave blank to use the values file's repository |
 
 The job runs on a `[self-hosted, vmss]` runner against the GitHub Environment `<environment>-<cluster>`, reads `.github/config/aws/<environment>-<cluster>.json`, logs in to AWS/EKS through the `.github/actions/cloud-login` composite action (GitHub OIDC into the `oidc_github_runner_hub` role, then chained into `oidc_github_runner_admin` in the target account), checks cluster access with `helm ls` / `kubectl get all` in `ns-dpn-01` (this check is hard-coded to `ns-dpn-01`, independent of `NAMESPACE`), verifies that `tls-auth-secret` exists in `NAMESPACE` with non-empty `KEYSTORE_PASSWORD` and `TRUSTSTORE_PASSWORD` keys (failing early if the TLS workflow has not been run), then runs `helm lint`, a `helm upgrade --install --dry-run`, and the real `helm upgrade --install` of release `dpn-platform`. It then waits for the rollout of `dpn-redis`, `dpn-zookeeper-src`, `dpn-zookeeper-target`, `dpn-kafka-src`, `dpn-kafka-target`, `dpn-kafka-ui`, and `dpn-federator-server-<N>` / `dpn-federator-client-<N>` (`<N>` is `1` for `dpn01`, `2` for `dpn02`). On success, the deployed image digests are captured as the `deployed-image-digest` workflow artifact.
@@ -163,10 +163,10 @@ kubectl get svc  -n <namespace>
 The kafka-ui is reachable using the following FQDN
 
 ```text
-http://`<kafka-ui load balancer ip>`:8086
+https://`<kafka-ui load balancer ip>`:8086
 ```
 
-No nginx proxy credentials are needed — the nginx observability proxy has been retired. In the AWS values files as currently checked in (`dpn-federator-gateway/charts/dpn-platform/values/aws/<environment>-<cluster>.yaml`), Kafka UI runs with `AUTH_TYPE: "DISABLED"` and `kafkaUI.oidcRbac.enabled` left at its chart default of `false`, so restrict access to its load balancer at the network level (or enable `kafkaUI.oidcRbac` for Keycloak login). 
+No nginx proxy credentials are needed — the nginx observability proxy has been retired. In the AWS values files as currently checked in (`dpn-federator-gateway/charts/dpn-platform/values/aws/<environment>-<cluster>.yaml`), Kafka UI is served over HTTPS (`kafkaUI.tls.enabled: true`), runs with `AUTH_TYPE: "DISABLED"` and `kafkaUI.oidcRbac.enabled` left at its chart default of `false`, so restrict access to its load balancer at the network level (or enable `kafkaUI.oidcRbac` for Keycloak login). 
 Once the Kafka-UI is open, follow the required topic creation mentioned in `Configure Data Store` step in [Kafka Topic installation](../02-configuration/07-configure-dpn-data-pipelines.md)
 
 For more details on kafka-ui interface refer to [Kafka UI Operations](../../../05-dpn-user-interfaces/04-kafka-ui-operations.md)

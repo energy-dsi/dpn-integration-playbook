@@ -44,7 +44,9 @@ The workflow (display name **DPN CD - Keycloak**), its config and the Keycloak H
 dpn-authentication-service/
 ├── .github/
 │   ├── workflows/
-│   │   └── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-rollback.yaml
+│   │   └── dpn-gha-keycloak-uninstall.yaml
 │   ├── actions/
 │   │   └── cloud-login/action.yml
 │   └── config/
@@ -154,7 +156,7 @@ The Deploy job runs `charts/keycloak/scripts/configure-keycloak.sh` automaticall
 
 Two things to confirm after every deploy:
 
-- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the two Federator Gateway Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`).
+- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the Federator Gateway Job Runner dashboards (primary and shared instances 2 and 3) (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`/`KC_UI_HOST_FEDERATOR_CLIENT_3`).
 - `KC_SERVICE_CLIENT_SECRET` in this environment's Secrets Manager matches the secret value already configured on the consuming services' side — this is a manual, hand-kept-in-sync value, not sourced from a shared location.
 
 ---

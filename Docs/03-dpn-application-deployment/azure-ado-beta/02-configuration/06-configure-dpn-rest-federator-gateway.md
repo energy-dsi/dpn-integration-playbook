@@ -159,7 +159,7 @@ Root-Repository
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
 | `restFederatorServer.tls.enabled` | Whether this listener terminates HTTPS itself | `true` |
-| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate | `true` - **Note** - Set this value to false when the mTLS is negotiated over Edge proxy or at layer 7 load balancer |
+| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate. Defaults to `false` (chart default and all four Azure values files), so the gateway can sit behind infrastructure that cannot present one (e.g. health probes or an edge proxy) | `false` - set to `true` to require client certificates on this listener |
 | `restFederatorServer.backend.baseUrl` | Internal backend the gateway proxies authorised requests to | `https://<backend-service>:<port-number>` |
 | `restFederatorServer.managementNode.baseUrl` | DSI DSM Management Node URL | `https://management.dsm01.dsiXXX.neso.energy` where XXX is based on DSI environment |
 | `restFederatorServer.idp.clientId` / `jwksUrl` / `tokenUrl` | Identity Provider client ID and endpoints (as the gRPC Federator) | `https://auth-mtls.dsm01.dsiXXX.neso.energy/...` |

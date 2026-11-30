@@ -1,4 +1,4 @@
-Release : 2.1.0 - Oct 2026
+Release : 2.1.2 - Nov 2026
 
 # DPN File Scan Service Installation Process
 
@@ -37,11 +37,11 @@ This document describes the installation process for the DPN File Scanning Servi
 The following prerequisites must be met.
 
 - Microsoft Defender for Storage is available to enable on the target Storage Account, with an Event Grid custom topic available to receive its malware-scan verdicts
-- The source (inbound) and destination (outbound) containers on the Storage Account (`FILESCAN_STORAGE_ACCOUNT`, resource group `FILESCAN_STORAGE_RG`) are provisioned
+- The source (inbound) and destination (outbound) containers on the Storage Account (`FILESCAN_STORAGE_ACCOUNT`, resource group `FILESCAN_STORAGE_RG`) are provisioned, and so is the quarantine storage account/container (`env.quarantineStorageAccount`/`env.quarantineContainer`) that malicious files are copied to — the prerequisites workflow does not create it
 - An AKS cluster reachable via the GitHub Actions OIDC federated credential (see [Prerequisites](../01-prerequisites/01-dpn-prerequisites.md#azure-workload-identity--federated-identity-credential)), with the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` repository or environment secrets set in `dpn-file-scan-service`
 - A GitHub Environment named `<environment>-<cluster>` (e.g. `dev-dpn01`) exists in `dpn-file-scan-service`, and a self-hosted runner with the `[self-hosted, vmss]` labels is registered (both workflows target `runs-on: [self-hosted, vmss]`)
 - The federated service principal used by the workflows has the permissions listed in [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-azure-resource-setup-service-busevent-griddefender-for-storage) (Service Bus, Defender settings, role assignment, Event Grid and Storage Blob Data Contributor)
-- `FILESCAN-CLIENT-ID`, `FILESCAN-CLIENT-SECRET` and `TRUSTSTORE-PASSWORD` already exist in the Key Vault named in `keyvault.name` (`KEY_VAULT_NAME`), and the managed identity in `keyvault.clientID` can read that Key Vault's secrets — see [Configure DPN File Scan Service, Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-secrets)
+- `FILESCAN-CLIENT-ID`, `FILESCAN-CLIENT-SECRET`, `UNIVERSAL-DPN-CERT-PASSWORD` and `KC-SERVICE-CLIENT-SECRET` already exist in the Key Vault named in `keyvault.name` (`KEY_VAULT_NAME`), and the managed identity in `keyvault.clientID` can read that Key Vault's secrets — see [Configure DPN File Scan Service, Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-secrets)
 - The `dpn-tls` Kubernetes secret exists in the target namespace (the Deployment always mounts it at `/etc/secrets`)
 - The `tls-auth-secret` Kubernetes secret exists in the target namespace — the Deployment reads `TRUSTSTORE_PASSWORD` from it directly, and the CD workflow has a dedicated pre-check step that fails the run if it is missing or empty
 - `.github/config/azure/<environment>-<cluster>.json` is populated, including the `FILESCAN_*` keys (see [Configure DPN File Scan Service, Step3a](../02-configuration/08-configure-dpn-file-scan-service.md#step3a-configure-environment-json-file))
@@ -105,7 +105,7 @@ Provide the runtime parameters:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `dev`) |
+| `environment` | `dev` / `test` (default `test`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws` — select `azure` explicitly) |
 | `imageTag` | Required — the image tag to deploy (see [Reference: Container Images Used](#reference-container-images-used)) |
@@ -133,8 +133,8 @@ The kubectl logs should show `Azure Service Bus listener started.` and no `[erro
 
 - Upload a clean test file into the inbound container and confirm it lands in the outbound container once Defender for Storage completes its scan (scan time is asynchronous and outside this service's control)
 - Verify a corresponding log entry in the OTEL aggregator is arrived on file scan
-- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into the inbound container and confirm Defender for Storage flags it and the service deletes it from the inbound container
-- The malicious file should never appear in the outbound container
+- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into the inbound container and confirm Defender for Storage flags it and the service copies it to the quarantine container and deletes it from the inbound container
+- The malicious file should appear in the quarantine container (`env.quarantineContainer`) and never in the outbound container
 - The OTEL Collector logs the malicious-file event (`malicious_files` metric) appropriately
 
 To roll back or remove this service, use `dpn-gha-file-scan-rollback.yaml` (**DPN Rollback - File Scan Service**) or `dpn-gha-file-scan-uninstall.yaml` (**DPN Uninstall - File Scan Service**) with `cloud: azure` (both default to `aws`) — see [Rollback Procedures, Part 4](../04-rollback/04-rollback-procedures.md#part-4--dpn-file-scanning-service-rollback) and [Uninstall and Decommissioning, Part 1](../05-uninstall/05-uninstall-decommissioning.md#part-1--uninstall-dpn-file-scanning-service).
@@ -153,7 +153,7 @@ The service principal whose credentials are in `FILESCAN-CLIENT-ID`/`FILESCAN-CL
 
 ### AccessDenied Reading Key Vault
 
-If the pod fails to start with a Secrets Store CSI mount error, confirm `keyvault.name` (and `KEY_VAULT_NAME`) matches where `FILESCAN-CLIENT-ID`/`FILESCAN-CLIENT-SECRET`/`TRUSTSTORE-PASSWORD` actually live, and that the managed identity in `keyvault.clientID` has `get` permission on that Key Vault's secrets. `kubectl describe secretproviderclass dpn-file-scan-service-kv-secrets -n <namespace>` shows the rendered configuration (see [Configure DPN File Scan Service, Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-secrets)).
+If the pod fails to start with a Secrets Store CSI mount error, confirm `keyvault.name` (and `KEY_VAULT_NAME`) matches where `FILESCAN-CLIENT-ID`/`FILESCAN-CLIENT-SECRET`/`KC-SERVICE-CLIENT-SECRET` actually live, and that the managed identity in `keyvault.clientID` has `get` permission on that Key Vault's secrets. `kubectl describe secretproviderclass dpn-file-scan-service-kv-secrets -n <namespace>` shows the rendered configuration (see [Configure DPN File Scan Service, Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-secrets)).
 
 ### Files Disappear From Inbound But Never Appear Outbound
 
@@ -175,7 +175,7 @@ File scan service image found in GHCR with following name
 
 | Image Name | GHCR Path | Tag |
 |---|---|---|
-| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 2.0.0` |
+| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 2.1.2` |
 
 Image access setup and the workflow trigger are covered in [Step3](#step3-execute-cicd) above — there is no separate GHCR-specific workflow to run, `dpn-gha-file-scan-cd.yaml` already deploys from this image by default.
 

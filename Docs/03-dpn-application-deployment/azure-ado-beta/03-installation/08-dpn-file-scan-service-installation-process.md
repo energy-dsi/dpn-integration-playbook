@@ -44,10 +44,11 @@ The following prerequisites must be met.
 - Azure subscription access sufficient to enable Microsoft Defender for Storage
 - Service connection required roles to create an Event Grid System Topic and provision a Service Bus namespace/topic
 - Service Bus user access administrator permission to create and assign Managed Identities and RBAC role assignments
+- The quarantine storage account and container (`env.quarantineStorageAccount`/`env.quarantineContainer`) exist; the prerequisites pipeline does not create them
 - DPN Health monitoring service is up and running. OTEL log aggregator container is healthy
 - The Service Principal created with the required role assignments and its Client ID/Secret noted (see [Configure DPN File Scan Service → Step1](../02-configuration/08-configure-dpn-file-scan-service.md#step1-prepare-service-principal-in-azure-ad))
 - The per-environment config file (`config/<env>-<cluster>.json`) and Helm values overlay (`values-<env>-<cluster>.yaml`) prepared (see [Configure DPN File Scan Service → Step3](../02-configuration/08-configure-dpn-file-scan-service.md#step3-configure-file-scan-deployment-pipeline) and [Step4](../02-configuration/08-configure-dpn-file-scan-service.md#step4-configure-helm-chart-files))
-- The required Azure Key Vault secrets created — `FILESCAN-CLIENT-ID`, `FILESCAN-CLIENT-SECRET`, `FILESCAN-OTEL-TRUSTSTORE` — plus the pre-existing `dpn-tls` and `tls-auth-secret` Kubernetes secrets in the target namespace (the latter supplies `TRUSTSTORE_PASSWORD` directly; it is not a separate Key Vault secret for this component) (see [Configure DPN File Scan Service → Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-azure-key-vault--secrets))
+- The required Azure Key Vault secrets created — `FILESCAN-CLIENT-ID`, `FILESCAN-CLIENT-SECRET`, `FILESCAN-OTEL-TRUSTSTORE`, `KC-SERVICE-CLIENT-SECRET` — plus the pre-existing `dpn-tls` and `tls-auth-secret` Kubernetes secrets in the target namespace (the latter supplies `TRUSTSTORE_PASSWORD` directly; it is not a separate Key Vault secret for this component) (see [Configure DPN File Scan Service → Step5](../02-configuration/08-configure-dpn-file-scan-service.md#step5-configure-azure-key-vault--secrets))
 
 **Note:** Organisations must review the CI/CD Pipeline codes for the following. 
 
@@ -153,7 +154,7 @@ The kubectl logs should not showcase any [error] message if the deployment is su
 
 - Upload a clean test file into `dp-consumer-raw` container on source storage account and confirm it lands in `dp-consumer-stage` container on destination storage account after scanning
 - Verify a corresponding log entry in the OTEL aggregator is arrived on file scan
-- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into `dp-consumer-raw` and confirm Defender for Storage flags it as malicious and deletes it from `dp-consumer-raw`
+- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into `dp-consumer-raw` and confirm Defender for Storage flags it as malicious, copies it to the quarantine container (`env.quarantineContainer`) and deletes it from `dp-consumer-raw`
 - The malicious file should never appears in `dp-consumer-stage`.
 - The OTEL Collector logs the malicious-file event appropriately.
 
@@ -191,7 +192,7 @@ File scan service images are found in GHCR with following name
 
 | Image Name | GHCR Path | Tag |
 |---|---|---|
-| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 2.0.0` |
+| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 2.1.2` |
 
 
 ### Step5a. Configure GHCR Image Access

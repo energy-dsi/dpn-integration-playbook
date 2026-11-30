@@ -1,4 +1,4 @@
-Release : 2.1.0 - Oct 2026
+Release : 2.1.2 - Nov 2026
 
 # DPN File Scan Service Configuration 
 
@@ -22,7 +22,7 @@ This section describes how to configure and deploy the **DPN File Scan Service**
 
 ## Overview
 
-The DPN File Scan Service is a FastAPI application that runs as a single AKS Deployment. It listens on an Azure Service Bus subscription for Microsoft Defender for Storage malware-scan results, and — for files scanned clean — copies the file from a source ("raw"/quarantine) storage account/container to a destination ("stage") storage account/container.
+The DPN File Scan Service is a FastAPI application that runs as a single AKS Deployment. It listens on an Azure Service Bus subscription for Microsoft Defender for Storage malware-scan results, and — for files scanned clean — copies the file from a source ("raw") storage account/container to a destination ("stage") storage account/container; for files flagged as malicious, it copies the file to a quarantine storage account/container (`env.quarantineStorageAccount`/`env.quarantineContainer`) and deletes it from the source.
 
 The repository ships **two separate CD pipelines** and a single CI pipeline.
 
@@ -142,18 +142,21 @@ The following values to be modified in the values-<env>.yaml
 | env.sourceContainer | `Azure source storage account container name, preferred name "dp-consumer-raw"`|
 | env.destStorageAccount | `Azure destination storage account name where file will be copied` |
 | env.destContainer |  `Azure destination storage account container name, preferred name "dp-consumer-stage"`|
+| env.quarantineStorageAccount | `Azure quarantine storage account name where malicious files are copied` |
+| env.quarantineContainer | `Azure quarantine storage account container name, e.g. "dp-consumer-quarantine"` |
 | env.tenantId | `Azure Subscription tenant ID used by the application at runtime (distinct from keyvault.tenantId above)` |
 | env.topicname | `target topic name on the azure service bus- preferred <dpn-fileupload-scan-results>`|
 | env.subscriptionname | `Subscription (on the Service Bus topic) the service listens on`|
 | env.otelEndpoint | OTel collector's OTLP endpoint, e.g. `dpn-otel-collector.ns-dpn-health-01.svc.cluster.local:4318` |
 | env.otelExporterProtocol | OTel exporter protocol, e.g. `http/protobuf` |
 | env.otelExporterCertificate | Path to the OTel exporter's client certificate inside the pod, e.g. `/etc/secrets/truststore.jks` |
-| env.truststorePath | Path the truststore is mounted at inside the pod, e.g. `/etc/kafka/secrets/truststore.jks` |
+| env.truststorePath | Path the truststore is mounted at inside the pod, e.g. `/etc/secrets/truststore.jks` |
 | env.otelTlsSecretName | Kubernetes secret providing the mounted truststore, e.g. `dpn-tls` |
-| keyvault.truststorePasswordSecretName | Key Vault secret holding the truststore password, e.g. `UNIVERSAL-DPN-CERT-PASSWORD` |
+| keyvault.truststorePasswordSecretName | Retained in the provided values files (e.g. `UNIVERSAL-DPN-CERT-PASSWORD`) but no longer consumed by the chart templates — `TRUSTSTORE_PASSWORD` is read from `tls-auth-secret` (see [Step5](#step5-configure-azure-key-vault--secrets)) |
 | env.otelOauthClientId | Otel Authorization Client ID, e.g `dpn-service-client` |
 | env.otelOauthTokenEndpointUrl | Otel Oauth Token Endpoint, e.g `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443/realms/dpn-realm/protocol/openid-connect/token` |
 | env.otelOauthCaLocation | Otel Oauth CA Location, `""` |
+| keyvault.otelOauthClientSecretName | Key Vault object holding `dpn-service-client`'s secret, e.g. `KC-SERVICE-CLIENT-SECRET` (synced as `OTEL_OAUTH_CLIENT_SECRET`); must also be listed in `keyvault.objects` |
 
 ---
 
@@ -166,6 +169,7 @@ The following secrets should be created in Azure Key Vault
 |FILESCAN-CLIENT-ID | Service principal client id |
 |FILESCAN-CLIENT-SECRET | Service principal secret |
 |FILESCAN-OTEL-TRUSTSTORE | OTel PKCS#12 truststore, stored in Key Vault as a base64-encoded secret |
+|KC-SERVICE-CLIENT-SECRET | `dpn-service-client` Keycloak client secret used to authenticate OTLP exports (same Key Vault object oauth2-proxy uses) |
 
 > **Note:** the chart also expects a pre-existing Kubernetes Secret named by `env.otelTlsSecretName` (default `dpn-tls`) in the target namespace, holding the mounted truststore. This is a common DPN secret used for https based authentication and not a Key Vault secret used in this component. The truststore's password is **not** a separate Key Vault secret either — `TRUSTSTORE_PASSWORD` is read directly from the shared `tls-auth-secret` Kubernetes Secret (created once by the Certificate Manager's `dpn-tls-cd` pipeline), the same universal DPN platform password every other component reuses.
 

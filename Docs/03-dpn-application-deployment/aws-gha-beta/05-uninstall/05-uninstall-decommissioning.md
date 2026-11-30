@@ -335,6 +335,8 @@ helm uninstall vault -n ns-dpn-01        # only if dpn-gha-vault-cd.yaml was use
 
 This removes the Certificate Manager deployment, the Vault deployment (including Vault's own data PVC), and their associated Kubernetes services.
 
+**Shared DPN instances (`02`..`N`).** `dpn-gha-shared-certificate-manager-uninstall.yaml` removes `dpn-certificate-manager-0N` and/or `vault-https-0N` for instances `02`..`N` only (`component`: `certificate-manager`, `vault-https` or `both`; `totalDpnCount` includes the primary; `confirm` must be exactly `uninstall`). Uninstalling `vault-https-0N` deletes its data PVC `dpn-vault-https-0N-data`. The primary release is never touched.
+
 ---
 
 ### Step 2 — Verify Certificate Manager Removal
@@ -427,7 +429,7 @@ This part removes the Health Monitoring Service stack deployed in `ns-dpn-health
 
 ### Step 1 — Remove Health Monitoring Sub-Components
 
-**Option A — uninstall workflow.** Run **DPN Uninstall - Health Monitoring** (`dpn-gha-uninstall-health-monitoring.yaml`, `cloud: aws`) with `componentType: all` to remove the whole stack in reverse deployment order, or with a single component: `oauth2-proxy` (all four `dpn-oauth2-proxy-*` releases), `portal`, `redis-ui`, `otel`, `perses`, `jaeger`, `data-prepper`, `thanos`, `prometheus`, `opensearch` or `kafka`. (Its `nginx` option targets the retired `dpn-nginx-observability` release and is skipped when that release is not installed.) Releases that are not installed are skipped. For `opensearch` and `all` the workflow also deletes OpenSearch's resources that were applied with `kubectl` rather than Helm (the `dpn-opensearch-dashboard-health` Deployment, its Services and ConfigMaps, and the `dpn-opensearch-init-health`, `dpn-opensearch-alerting-init` and `dpn-dashboard-init` Jobs).
+**Option A — uninstall workflow.** Run **DPN Uninstall - Health Monitoring** (`dpn-gha-uninstall-health-monitoring.yaml`, `cloud: aws`) with `componentType: all` to remove the whole stack in reverse deployment order, or with a single component: `oauth2-portal`, `oauth2-perses`, `oauth2-jaeger`, `portal`, `otel`, `oauth2-osd`, `redis-ui`, `perses`, `thanos`, `jaeger`, `data-prepper`, `prometheus`, `opensearch` or `kafka`. Releases that are not installed are skipped. For `opensearch` and `all` the workflow also deletes OpenSearch's resources that were applied with `kubectl` rather than Helm (the `dpn-opensearch-dashboard-health` Deployment, its Services and ConfigMaps, and the `dpn-opensearch-init-health`, `dpn-opensearch-alerting-init` and `dpn-dashboard-init` Jobs).
 
 > **Note:** `helm uninstall` does not delete StatefulSet volumes, so the OpenSearch, Prometheus and Alertmanager data PVCs (`dpn-opensearch-health-dpn-opensearch-health-0`, `prometheus-dpn-prometheus-kube-promet-prometheus-db-*`, `alertmanager-dpn-prometheus-kube-promet-alertmanager-db-*`) are retained and would reattach on a reinstall. The Kafka, Zookeeper and Perses PVCs (`dpn-kafka-health-pvc`, `dpn-zookeeper-health-pvc`, `dpn-perses-data`) are removed with their releases. Deleting the namespace in [Step 2](#step-2--verify-health-monitoring-service-removal) removes the retained PVCs too.
 
@@ -437,14 +439,14 @@ This part removes the Health Monitoring Service stack deployed in `ns-dpn-health
 helm uninstall dpn-oauth2-proxy-portal -n ns-dpn-health-01
 helm uninstall dpn-oauth2-proxy-perses -n ns-dpn-health-01
 helm uninstall dpn-oauth2-proxy-jaeger -n ns-dpn-health-01
-helm uninstall dpn-oauth2-proxy-osd -n ns-dpn-health-01
-helm uninstall dpn-redis-ui-health -n ns-dpn-health-01
 helm uninstall dpn-portal -n ns-dpn-health-01
 helm uninstall dpn-otel-collector-health -n ns-dpn-health-01
+helm uninstall dpn-oauth2-proxy-osd -n ns-dpn-health-01
+helm uninstall dpn-redis-ui-health -n ns-dpn-health-01
 helm uninstall dpn-perses -n ns-dpn-health-01
+helm uninstall dpn-thanos -n ns-dpn-health-01
 helm uninstall dpn-jaeger -n ns-dpn-health-01
 helm uninstall dpn-data-prepper -n ns-dpn-health-01
-helm uninstall dpn-thanos -n ns-dpn-health-01
 helm uninstall dpn-prometheus -n ns-dpn-health-01
 helm uninstall dpn-opensearch -n ns-dpn-health-01
 helm uninstall dpn-kafka-stack -n ns-dpn-health-01
@@ -611,7 +613,7 @@ kubectl delete namespace ns-dpn-01
 
 The CD workflows create the following AWS resources. `helm uninstall` does not remove any of them.
 
-**Secrets Manager entries.** Every workflow writes under the prefix `dpn/<environment>-<cluster>/` (for example `dpn/dev-dpn01/keycloak/KC_DB_PASSWORD`): `dpn-gha-tls-cd.yaml` (TLS material and store passwords under `vault-https/`, `certificate-manager/`, `keycloak/` and `kafka/`), `dpn-gha-vault-https-cd.yaml` (the Vault root token under `vault-https/`, synced to `certificate-manager/`), `dpn-gha-oauth2-proxy-cd.yaml` (`oauth2-proxy/`), `dpn-gha-rest-federator-cd.yaml` (`rest-federator/`), `dpn-gha-demo-runner-cd.yaml` (`demo-runner-server/`, `demo-runner-client/`), `dpn-gha-file-scan-prerequisites-cd.yaml` (`file-scan-service/`), the Certificate Manager Vault AppRole workflow (`dpn-gha-certificate-manager-role-id-creation.yaml`), the REST Federator's manually stored AppRole IDs (`rest-federator/VAULT_APPROLE_ROLE_ID`, `rest-federator/VAULT_APPROLE_SECRET_ID`), plus the Keycloak secrets under `keycloak/`. List and delete them:
+**Secrets Manager entries.** Every workflow writes under the prefix `dpn/<environment>-<cluster>/` (for example `dpn/dev-dpn01/keycloak/KC_DB_PASSWORD`): `dpn-gha-tls-cd.yaml` (TLS material and store passwords under `vault-https/`, `certificate-manager/`, `keycloak/` and `kafka/`), `dpn-gha-vault-https-cd.yaml` (the Vault root token under `vault-https/`, synced to `certificate-manager/`), `dpn-gha-oauth2-proxy-cd.yaml` (`oauth2-proxy/`), `dpn-gha-rest-federator-cd.yaml` (`rest-federator/`), `dpn-gha-demo-runner-cd.yaml` (`demo-runner-server/`, `demo-runner-client/`), `dpn-gha-file-scan-prerequisites-cd.yaml` (`file-scan-service/`), the Certificate Manager Vault AppRole workflow (`dpn-gha-certificate-manager-role-id-creation.yaml`), `dpn-gha-rest-federator-role-id-creation.yaml` (`rest-federator/VAULT_APPROLE_ROLE_ID`, `rest-federator/VAULT_APPROLE_SECRET_ID`), plus the Keycloak secrets under `keycloak/`. List and delete them:
 
 ```bash
 aws secretsmanager list-secrets --region <AWS_REGION> \
@@ -644,7 +646,7 @@ The Vault auto-unseal KMS key and its role `dpn-vault-kms-unseal-role` were crea
 - The Self-Service registry backup bucket (the value of `DPN_REGISTRY_BACKUP_CONTAINER` in the Self-Service values file, or `dpconfig` if unset)
 - Legacy pre-2.1.0 data pipeline buckets created by `dpn-gha-data-pipelines-cd.yaml` (`<containerName>-<environment>-<NN>-<account-id>-<region>`, and the `dp-consumer-stage` bucket, named `dpn-<environment>-<NN>-dp-consumer-stage-<account-id>-<region>`)
 - Data product buckets that were not deleted from the UI
-- The File Scanning Service buckets (`FILESCAN_SOURCE_BUCKET`, `FILESCAN_DEST_BUCKET` in the config JSON), which were created manually
+- The File Scanning Service buckets (`FILESCAN_SOURCE_BUCKET`, `FILESCAN_DEST_BUCKET` in the config JSON, plus the quarantine bucket named in `env.quarantineBucket`), which were created manually
 
 ```bash
 aws s3 rb s3://<bucket-name> --force

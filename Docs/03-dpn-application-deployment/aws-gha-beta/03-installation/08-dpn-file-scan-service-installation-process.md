@@ -36,7 +36,7 @@ This document describes the installation process for the DPN File Scanning Servi
 The following prerequisites must be met.
 
 - Amazon GuardDuty is enabled in the account/region, with a Malware Protection for S3 protection plan available to configure
-- The source (inbound) and destination (outbound) S3 buckets are provisioned (no workflow creates them — see [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-aws-resource-setup-snssqsguardduty))
+- The source (inbound), destination (outbound) and quarantine S3 buckets are provisioned (no workflow creates them — see [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-aws-resource-setup-snssqsguardduty))
 - An EKS cluster reachable via the GitHub Actions OIDC federated credential (see [Prerequisites](../01-prerequisites/01-dpn-prerequisites.md#aws-iam-oidc-role))
 - A GitHub Environment named `<environment>-<cluster>` (e.g. `dev-dpn01`) exists in `dpn-file-scan-service`, and a self-hosted runner with the `[self-hosted, vmss]` labels is registered (both workflows target `runs-on: [self-hosted, vmss]`)
 - Sufficient IAM permissions to create an SNS topic, an SQS queue, and an IRSA role for the service's ServiceAccount
@@ -104,7 +104,7 @@ Go to **Actions → DPN CD - File Scan Service → Run workflow**, and supply:
 | `imageTag` | Required — the image tag from Step3a |
 | `imageRepository` | Optional. Image path after `IMAGE_REGISTRY/` from the config JSON, i.e. `ghcr.io/energy-dsi/` (e.g. `dpn-file-scan-service`) — leave blank to use `image.repository` from the values file (`ghcr.io/energy-dsi/dpn-file-scan-service`) |
 
-> **Note:** in the current workflow, a non-blank `imageRepository` is passed (as `--set image.repository=<IMAGE_REGISTRY>/<imageRepository>`) only to the `helm upgrade --install --dry-run` call, not to the actual deploy, so the deployed image always comes from `image.repository` in the values file. To deploy from a different repository, change `image.repository` in the values file.
+> **Note:** a non-blank `imageRepository` is passed (as `--set image.repository=<IMAGE_REGISTRY>/<imageRepository>`) to both the `helm upgrade --install --dry-run` call and the actual deploy, overriding `image.repository` from the values file for that run.
 
 Workflow file: `.github/workflows/dpn-gha-file-scan-cd.yaml`. It loads `.github/config/aws/<environment>-<cluster>.json`, logs in via the `.github/actions/cloud-login` composite action, checks that `tls-auth-secret` (key `TRUSTSTORE_PASSWORD`) exists in the namespace (failing early with a pointer to `dpn-gha-tls-cd` / `dpn-gha-prerequisite-pipeline` if not), runs `helm lint` and a `--dry-run`, then `helm upgrade --install dpn-file-scan-service charts/file-scan-service` with `charts/file-scan-service/values/aws/<environment>-<cluster>.yaml` (no `--wait`; it polls `kubectl rollout status` up to 5 times instead), and finally publishes the image digest of a Running, ready pod as the `deployed-image-digest` workflow artifact.
 
@@ -128,8 +128,8 @@ The kubectl logs should show `AWS SQS listener started.` and no `[error]` messag
 
 - Upload a clean test file into the inbound bucket and confirm it lands in the outbound bucket once GuardDuty completes its scan (scan time is asynchronous and outside this service's control)
 - Verify a corresponding log entry in the OTEL aggregator is arrived on file scan
-- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into the inbound bucket and confirm GuardDuty flags it and the service deletes it from the inbound bucket
-- The malicious file should never appear in the outbound bucket
+- Upload an [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/) into the inbound bucket and confirm GuardDuty flags it and the service copies it to the quarantine bucket and deletes it from the inbound bucket
+- The malicious file should appear in the quarantine bucket (`env.quarantineBucket`) and never in the outbound bucket
 - The OTEL Collector logs the malicious-file event (`malicious_files` metric) appropriately
 
 ---
@@ -142,7 +142,7 @@ GuardDuty Malware Protection plan not covering the upload prefix, or not wired t
 
 ### AccessDenied on S3 Copy/Delete
 
-IRSA role missing a required action, or bucket policy blocking access — confirm the role ARN is on the pod's ServiceAccount annotation and the IAM policy matches [Configure DPN File Scan Service, Step1](../02-configuration/08-configure-dpn-file-scan-service.md#step1-prepare-iam-role-for-the-service).
+IRSA role missing a required action, or bucket policy blocking access — confirm the role ARN is on the pod's ServiceAccount annotation (including `s3:PutObject` on the quarantine bucket) and the IAM policy matches [Configure DPN File Scan Service, Step1](../02-configuration/08-configure-dpn-file-scan-service.md#step1-prepare-iam-role-for-the-service).
 
 ### AccessDenied Reading Secrets Manager
 
@@ -168,7 +168,7 @@ File scan service image found in GHCR with following name
 
 | Image Name | GHCR Path | Tag |
 |---|---|---|
-| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 1.0.0` |
+| dpn-file-scan-service | `ghcr.io/energy-dsi/dpn-file-scan-service` | `e.g. 2.1.2` |
 
 Image access setup and the workflow trigger are covered in [Step3](#step3-execute-cicd) above — there is no separate GHCR-specific workflow to run, `dpn-gha-file-scan-cd.yaml` already deploys from this image by default.
 
