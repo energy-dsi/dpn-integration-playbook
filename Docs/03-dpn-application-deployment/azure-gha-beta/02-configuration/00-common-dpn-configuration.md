@@ -373,3 +373,4 @@ foreach ($s in @("dpn-keycloak-secrets","producer-file-dp-secret","consumer-file
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 | 
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 | 

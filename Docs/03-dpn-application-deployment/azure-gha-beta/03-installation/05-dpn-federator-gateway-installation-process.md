@@ -252,3 +252,4 @@ There is no separate GHCR-specific workflow to run — [Step2b](#step2b-execute-
 | Review Date | Last Reviewed By | Status | Version |
 |-------------|------------------|--------|---------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |

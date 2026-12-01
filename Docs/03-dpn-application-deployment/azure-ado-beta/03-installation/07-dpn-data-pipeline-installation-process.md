@@ -169,3 +169,4 @@ Follow the verification and Keycloak redirect URI steps in [STEP-03](#step-03-ru
 | May-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Sep-2026 | DSI Assurance   | Final  | V2.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V2.1.0 |
+| Dec-2026 | DSI Assurance   | Final  | V2.1.2 |
