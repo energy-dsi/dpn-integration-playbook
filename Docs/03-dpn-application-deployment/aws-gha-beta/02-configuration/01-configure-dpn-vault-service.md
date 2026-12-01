@@ -23,7 +23,7 @@ DSI provides an **automated method** (GitHub Actions workflows) that generates t
     - [Step 2b. Add the Vault https secrets role](#step-2b-add-the-vault-https-secrets-role)
     - [Step 2c. Vault Helm values](#step-2c-vault-helm-values)
   - [Step 3: Deployment Configuration](#step-3-deployment-configuration)
-    - [Step 3A: Configure Vault TLS (`dpn-gha-tls-cd.yaml`)](#step-3a-configure-vault-tls-dpn-gha-tls-cdyml)
+    - [Step 3A: Configure Vault TLS (`dpn-gha-tls-cd.yaml`)](#step-3a-configure-vault-tls-dpn-gha-tls-cdyaml)
     - [Step 3B: Deploy and Initialise Vault (`dpn-gha-vault-https-cd.yaml`)](#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)
     - [Step 3C: Configure Certificate Bundle (`dpn-gha-vault-load-bundle-cd.yaml`)](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml)
     - [Step 3D: Configure AppRole Authentication (`dpn-gha-certificate-manager-role-id-creation.yaml`)](#step-3d-configure-approle-authentication)
@@ -85,7 +85,7 @@ This page touches five genuinely different secret stores — use this table to c
 |---|---|---|
 | `keypair`, `certificate`, `ca-chain`, `intermediate-ca`, `keystore-password`, `truststore-password` | **Vault's own KV-v2 store** (`pki-client/node-net/client/*`) | Not a Kubernetes Secret, not Secrets Manager — internal to Vault itself |
 | `VAULT_TLS_CERT`, `VAULT_TLS_KEY` (`secretsManager.secretPrefix`) | **AWS Secrets Manager**, synced via the CSI `SecretProviderClass` | Mounted into the Vault pod at `/vault/tls` |
-| `VAULT-TLS-CERT`, `VAULT-TLS-KEY`, `VAULT-TRUSTSTORE-PASSWORD` (written by the superseded `dpn-gha-vault-tls-bootstrap-cd.yaml`, not by Step 3A) | **Azure Key Vault only**, even when `cloud: aws` | Known limitation of that superseded workflow — see the note at the end of [Step 3A](#step-3a-configure-vault-tls-dpn-gha-tls-cdyml) |
+| `VAULT-TLS-CERT`, `VAULT-TLS-KEY`, `VAULT-TRUSTSTORE-PASSWORD` (written by the superseded `dpn-gha-vault-tls-bootstrap-cd.yaml`, not by Step 3A) | **Azure Key Vault only**, even when `cloud: aws` | Known limitation of that superseded workflow — see the note at the end of [Step 3A](#step-3a-configure-vault-tls-dpn-gha-tls-cdyaml) |
 | `truststore.jks` (Step 3A output) | **Kubernetes Secret** `cert-manager-truststore` | Plain K8s object, not Secrets Manager |
 | `bootstrap.csr`, `server.csr`, full Step 3A working set (incl. private keys) | **GitHub Actions workflow artifact** (1-day retention) | Ephemeral CI download — download and delete, not a persistent store |
 | `VAULT_TOKEN` (root token, Step 3B) | **AWS Secrets Manager** `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN`, or **Azure Key Vault** `VAULT-TOKEN` | Cloud-branched, only written if `storeRootTokenInSecretsBackend: true` |
@@ -269,7 +269,7 @@ root/
 | `managementNode.baseUrl` | Base URL of the DSM Management Node. Set in `charts/vault-https/values/aws/<environment>-<cluster>.yaml` | `https://management.dsm01.dsiXXX.neso.energy` |
 | `secretsManager.secretPrefix` | AWS Secrets Manager prefix the CSI `SecretProviderClass` reads the Vault TLS cert/key from (`<prefix>/VAULT_TLS_CERT`, `<prefix>/VAULT_TLS_KEY`), mounted at `/vault/tls` via the pod's default IAM identity | `dpn/<environment>-<cluster>/vault-https` |
 
-> **Note:** Keep `replicaCount: 1` — Vault uses a `ReadWriteOnce` persistent volume. The Vault TLS certificate and key are **not** set as literal values here; they are generated in [Step 3A](#step-3a-configure-vault-tls-dpn-gha-tls-cdyml) and read at runtime via the `SecretProviderClass`.
+> **Note:** Keep `replicaCount: 1` — Vault uses a `ReadWriteOnce` persistent volume. The Vault TLS certificate and key are **not** set as literal values here; they are generated in [Step 3A](#step-3a-configure-vault-tls-dpn-gha-tls-cdyaml) and read at runtime via the `SecretProviderClass`.
 >
 > - Step 3A (`dpn-gha-tls-cd.yaml`) publishes them to `dpn/<environment>-<cluster>/vault-https/VAULT_TLS_CERT` and `.../VAULT_TLS_KEY` in Secrets Manager, so keep `secretsManager.secretPrefix` set to `dpn/<environment>-<cluster>/vault-https` to match.
 
@@ -279,7 +279,7 @@ root/
 
 Trigger the following workflows in order, via **Actions → &lt;workflow name&gt; → Run workflow** . Each resolves `.github/config/aws/<environment>-<cluster>.json` and the matching Helm values file automatically from the `environment`/`cluster`/`cloud` inputs.
 
-<a id="step-3a-configure-vault-tls-dpn-gha-tls-cdyml"></a>
+<a id="step-3a-configure-vault-tls-dpn-gha-tls-cdyaml"></a>
 
 #### Step 3A: Configure Vault TLS (`dpn-gha-tls-cd.yaml`)
 
