@@ -105,7 +105,7 @@ Provide the runtime parameters:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws` — select `azure` explicitly) |
 | `imageTag` | Required — the image tag to deploy (see [Reference: Container Images Used](#reference-container-images-used)) |

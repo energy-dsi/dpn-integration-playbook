@@ -70,7 +70,7 @@ Go to **Actions → DPN Health Monitoring → Run workflow** , on the branch you
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02`, default `dpn01` (DSI provides two dpn configurations per environment — organisations may keep only one, e.g. `dpn01`, to run a single DPN cluster) |
 | `cloud` | `aws` (default; the input also lists other clouds, which are out of scope for this guide) |
 | `imageTag` | OTel Collector image tag — default `0.95.0` |

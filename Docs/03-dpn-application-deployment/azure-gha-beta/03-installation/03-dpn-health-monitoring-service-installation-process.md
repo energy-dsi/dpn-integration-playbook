@@ -80,7 +80,7 @@ The parameters required for running the pipeline are:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02`, default `dpn01` (DSI provides two dpn configurations per environment — organisations may keep only one, e.g. `dpn01`, to run a single DPN cluster) |
 | `cloud` | `azure` (the input defaults to `aws`, so select `azure` explicitly; the other listed clouds are out of scope for this guide) |
 | `imageTag` | OTel Collector image tag — default `0.95.0` |

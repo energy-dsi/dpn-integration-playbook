@@ -130,7 +130,7 @@ The REST Federator authenticates to Vault with its own AppRole, created by the `
 
 Do this once per `<environment>-<cluster>`, **after** Vault is deployed, initialised and unsealed ([Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)) and **before** the first `dpn-gha-rest-federator-cd.yaml` run. Prerequisites: KV v2 enabled at `pki-client`, and the Vault admin/root token stored in Secrets Manager at `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN`.
 
-Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)** (`dpn-gha-rest-federator-role-id-creation.yaml`) with `environment` (`dev` / `test`, default `test`), `cluster` (`dpn01` / `dpn02`, default `dpn01`) and `cloud` (`azure` / `aws` / `gcp`, default `aws`). In one run it:
+Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)** (`dpn-gha-rest-federator-role-id-creation.yaml`) with `environment` (`dev` / `test`, default `dev`), `cluster` (`dpn01` / `dpn02`, default `dpn01`) and `cloud` (`azure` / `aws` / `gcp`, default `aws`). In one run it:
 
 1. Runs `scripts/vault/setup-approle.sh` in the `dpn-vault-https` pod: enables the `approle` auth method, writes `rest-federator-policy` (read and list on `pki-client/data/node-net/client/*` and `pki-client/metadata/node-net/client/*`, plus read on `sys/mounts`) and creates the `rest-federator` AppRole (`token_ttl=1h`, `token_max_ttl=4h`, non-expiring `secret_id`).
 2. Stores the **`secret-id`** (sensitive) in AWS Secrets Manager at `dpn/<environment>-<cluster>/rest-federator/VAULT_APPROLE_SECRET_ID`. This path must match `secretsManager.secretPrefix`.
@@ -262,7 +262,7 @@ One-time repository setup (from the repository's `.github/workflows/README.md`):
 
 | Input | Description |
 |-----------|-------------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | The target DPN cluster — `dpn01` or `dpn02` (default `dpn01`) |
 | `cloud` | Target cloud provider — `azure`, `aws` or `gcp` (default `aws`). Resolves `.github/config/<cloud>/<environment>-<cluster>.json` |
 | `imageTag` | Tag of the REST Federator Server image to deploy (required) |

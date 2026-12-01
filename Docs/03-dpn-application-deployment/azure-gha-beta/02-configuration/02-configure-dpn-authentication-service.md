@@ -167,7 +167,7 @@ The workflow loads `.github/config/azure/<environment>-<cluster>.json` into the 
 
 | Input | Default | Notes |
 |---|---|---|
-| `environment` | `test` | `dev` / `test` |
+| `environment` | `dev` | `dev` / `test` |
 | `cluster` | `dpn01` | `dpn01` / `dpn02` |
 | `cloud` | `aws` | `azure` / `aws` / `gcp` — select `azure` |
 | `keycloakImageRepository` | *(blank)* | Optional — path after your image registry prefix (e.g. `keycloak`); blank uses the values file's `image.repository` |

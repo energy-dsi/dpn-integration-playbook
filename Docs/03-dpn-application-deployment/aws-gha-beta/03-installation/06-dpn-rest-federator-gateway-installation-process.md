@@ -127,7 +127,7 @@ Go to **Actions → DPN CD - REST Federator Gateway → Run workflow** (`dpn-gha
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `aws` (default) |
 | `imageTag` | The image tag pushed in Step2a |

@@ -203,7 +203,7 @@ Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Se
 2. Publishes the generated **`secret-id`** to Key Vault (`KEY_VAULT_NAME`) as `VAULT-APPROLE-SECRET-ID-REST-FEDERATOR`, stamped with a +355-day expiry to satisfy the Key Vault maximum-validity governance policy.
 3. Prints the **`role-id`** in the run summary — set it as `restFederatorServer.vault.appRole.roleId` in `charts/dpn-rest-federator/values/azure/<environment>-<cluster>.yaml`, then redeploy.
 
-`workflow_dispatch` inputs: `environment` (`dev`/`test`, default `test`), `cluster` (`dpn01`/`dpn02`, default `dpn01`), `cloud` (default `aws` — select `azure`). The temporary script/policy files are removed from the Vault pod at the end of every run. Re-run the workflow before the Key Vault copy expires to rotate the `secret-id`, then redeploy.
+`workflow_dispatch` inputs: `environment` (`dev`/`test`, default `dev`), `cluster` (`dpn01`/`dpn02`, default `dpn01`), `cloud` (default `aws` — select `azure`). The temporary script/policy files are removed from the Vault pod at the end of every run. Re-run the workflow before the Key Vault copy expires to rotate the `secret-id`, then redeploy.
 
 > **Prerequisites:** Vault deployed and unsealed; the admin/root token available in Azure Key Vault as `VAULT-TOKEN`; KV v2 enabled at `pki-client`.
 
@@ -267,7 +267,7 @@ dpn-rest-federator-gateway/
 
 | Input | Description |
 |-----------|-------------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | The target DPN cluster — `dpn01` or `dpn02` (default `dpn01`) |
 | `cloud` | Target cloud provider — `azure`, `aws`, or `gcp` (default `aws`, so select `azure`; gcp not yet supported — config pending). Resolves `.github/config/<cloud>/<environment>-<cluster>.json` |
 | `imageTag` | Tag of the REST Federator Server image to deploy (required) |

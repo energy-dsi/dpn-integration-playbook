@@ -98,7 +98,7 @@ Go to **Actions → DPN CD - File Scan Service → Run workflow**, and supply:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `aws` |
 | `imageTag` | Required — the image tag from Step3a |

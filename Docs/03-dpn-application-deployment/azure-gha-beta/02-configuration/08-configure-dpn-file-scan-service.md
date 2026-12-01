@@ -34,7 +34,7 @@ The DPN File Scan Service is a FastAPI application that runs as a single AKS Dep
 | Rollback | **DPN Rollback - File Scan Service** | `.github/workflows/dpn-gha-file-scan-rollback.yaml` | `helm rollback` of `dpn-file-scan-service` — see [Rollback Procedures, Part 4](../04-rollback/04-rollback-procedures.md#part-4--dpn-file-scanning-service-rollback) |
 | Uninstall | **DPN Uninstall - File Scan Service** | `.github/workflows/dpn-gha-file-scan-uninstall.yaml` | `helm uninstall` of `dpn-file-scan-service`; leaves the prerequisite Azure resources in place — see [Uninstall, Part 1](../05-uninstall/05-uninstall-decommissioning.md#part-1--uninstall-dpn-file-scanning-service) |
 
-Both take the `environment` (`dev`/`test`, default `test`), `cluster` (`dpn01`/`dpn02`, default `dpn01`) and `cloud` (default `aws` — select `azure` explicitly) inputs, run under the GitHub Environment `<environment>-<cluster>` on a self-hosted runner labelled `[self-hosted, vmss]`, and log in through the `.github/actions/cloud-login` composite action using Azure OIDC federation with the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` repository or environment secrets.
+Both take the `environment` (`dev`/`test`, default `dev`), `cluster` (`dpn01`/`dpn02`, default `dpn01`) and `cloud` (default `aws` — select `azure` explicitly) inputs, run under the GitHub Environment `<environment>-<cluster>` on a self-hosted runner labelled `[self-hosted, vmss]`, and log in through the `.github/actions/cloud-login` composite action using Azure OIDC federation with the `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` repository or environment secrets.
 
 ---
 

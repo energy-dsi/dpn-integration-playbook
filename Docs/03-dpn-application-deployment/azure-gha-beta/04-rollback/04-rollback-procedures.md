@@ -143,7 +143,7 @@ Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`dp
 
 | Input | Purpose | Values |
 |-----------|---------|--------|
-| `environment` | Target environment | `dev`, `test` (default `test`) |
+| `environment` | Target environment | `dev`, `test` (default `dev`) |
 | `cluster` | Target DPN cluster | `dpn01`, `dpn02` |
 | `cloud` | Target cloud | `azure` (the default is `aws` — change it) |
 | `imageTag` | Image tag for `dpn-self-service` — the tag to roll back to | free text, default `1.0.1` |
@@ -168,7 +168,7 @@ For the Self-Service releases in `ns-dpn-dp-01` (`dpn-self-service`, `dpn-consum
 
 | Input | Value |
 |-------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws` — change it) |
 | `release_name` | `dpn-self-service`, `dpn-consumer-file-extractor` or `dpn-consumer-topic-extractor` |

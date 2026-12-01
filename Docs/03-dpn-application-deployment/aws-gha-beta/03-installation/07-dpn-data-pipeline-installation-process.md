@@ -185,7 +185,7 @@ Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`dp
 
 | Input | Value |
 |---|---|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `aws` (default `aws`; the input also offers `azure` and `gcp`) |
 | `imageTag` | Image tag for `dpn-self-service` (default `1.0.1`) |

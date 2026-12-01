@@ -128,7 +128,7 @@ Go to **Actions → DPN CD - Federator Gateway → Run workflow**, and supply:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `aws` (default; the workflow also offers `azure` and `gcp`) |
 | `imageTag` | The image tag pushed in Step2a — **required**, no default; applied to both the Federator Server and Client |

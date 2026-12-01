@@ -217,7 +217,7 @@ On Azure the Self-Service UI is deployed by the `dpn-gha-self-service-cd.yaml` w
 
 | Input | Value |
 |-------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws` — change it) |
 | `release_name` | `dpn-self-service`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor`, or `all` (the UI, then both consumers) |
