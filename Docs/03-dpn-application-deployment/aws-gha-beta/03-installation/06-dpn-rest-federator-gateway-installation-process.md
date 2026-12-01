@@ -195,3 +195,4 @@ There is no separate GHCR-specific workflow to run — [Step2d](#step2d-execute-
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |

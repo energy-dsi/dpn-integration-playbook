@@ -636,3 +636,4 @@ If all commands return no DPN resources, the DPN platform has been successfully 
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |

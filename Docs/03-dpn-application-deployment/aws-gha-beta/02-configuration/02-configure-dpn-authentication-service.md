@@ -330,3 +330,4 @@ To roll back, use `dpn-gha-keycloak-rollback.yaml` (**DPN Rollback - Keycloak**)
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |

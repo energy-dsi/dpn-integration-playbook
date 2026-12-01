@@ -168,3 +168,4 @@ The Health Monitoring service 3rd party platform images are found in GHCR with f
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |

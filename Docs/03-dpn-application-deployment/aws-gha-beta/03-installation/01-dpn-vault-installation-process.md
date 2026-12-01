@@ -113,3 +113,4 @@ The kubectl logs should not showcase any [error] message if the deployment is su
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |

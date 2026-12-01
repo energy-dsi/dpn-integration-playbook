@@ -19,6 +19,41 @@ This project follows **Semantic Versioning (SemVer)** ([semver.org](https://semv
 - **Build metadata** – If needed, use `+build` (e.g., `2.1.0+20250314`).
 
 ---
+## Release 2.1.2 - Dec 2026
+
+Aligns the AWS (GitHub Actions), Azure (GitHub Actions) and Azure (Azure DevOps) deployment guides with `release-internal/2.1.2` (`1.1.2` for the Authentication Service and the REST Federator Gateway).
+
+### Added
+
+- Health Monitoring: provisioned Perses dashboard "DPN Data Pipeline Metrics" and the `provisioning.datasourceUrl` setting.
+- Federator Gateway: `federatorServer.idp.assertionLifetimeSeconds` and `federatorClient.idp.assertionLifetimeSeconds`, `logLevel`, and the `KAFKA_LOG_RETENTION_HOURS` default.
+- Data Pipelines: new `selfServiceImagePath`, `consumerImageTag`, `fileExtractorImagePath` and `topicExtractorImagePath` workflow inputs, and the `oauth2Proxy.keycloak.publicUrl` / `internalUrl` values.
+- File Scan: quarantine bucket (AWS) and quarantine container (Azure) for malicious files.
+- Vault and Certificate Manager: `extraVaultSans` input, `imagePullSecret` value and the `IMAGE_REGISTRY` config key.
+- Shared DPN workflows (`dpn-gha-shared-*`) noted in the Vault, Certificate Manager and Federator Gateway guides, and in rollback and uninstall.
+- Authentication Service: `KC_UI_HOST_FEDERATOR_CLIENT_3`, plus the rollback and uninstall workflows in the file tree.
+
+### Changed
+
+- The TLS workflow is documented as `dpn-gha-tls-cd.yaml`; bootstrap files are `bootstrap.csr` / `bootstrap.key` and the load-bundle secret is `BOOTSTRAP_KEY`.
+- Federator Gateway: Kafka UI is served over HTTPS and the nginx proxy is retired.
+- REST Federator Gateway: AppRole creation uses the `dpn-gha-rest-federator-role-id-creation.yaml` workflow.
+- Data Pipelines: a single `dpn-gha-self-service-cd.yaml` workflow now serves all clouds.
+- Health Monitoring: Thanos secret created from `charts/thanos/objstore-aws.yaml`; OTel Collector uses one remote-write exporter per Prometheus replica; uninstall `componentType` options updated.
+- Firewall rules: added `dsm01`, `auth`, `producer` and `producer-rest01` hosts, `signin.neso.energy` (NESO CIAM), and `ghcr.io` / `github.com` scoped to `/energy-dsi/*`.
+- Review Notes on every deployment page updated with a Dec-2026 row that increments the previous patch version.
+
+### Fixed
+
+- Azure DevOps Keycloak rollback documented (a rollback pipeline exists).
+- `mtls.enabled` default for the REST Federator Gateway corrected to `false`; removed a dead Step 3d link.
+- Stale step anchors and workflow display names in the Vault and Certificate Manager guides.
+
+### Dependencies
+
+- None
+
+---
 ## Release 2.1.1 - Nov 2026
 
 ### Added

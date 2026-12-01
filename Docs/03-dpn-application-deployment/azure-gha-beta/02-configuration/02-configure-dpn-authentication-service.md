@@ -194,3 +194,4 @@ The workflow does not look up any UI's LoadBalancer hostname/IP — it leaves ev
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 | 
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 | 

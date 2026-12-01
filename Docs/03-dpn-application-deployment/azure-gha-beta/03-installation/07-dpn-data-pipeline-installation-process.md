@@ -321,3 +321,4 @@ Run **DPN CD - Self-Service Data Pipelines** as described in [STEP-02b](#step-02
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|-------------------------------------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |
