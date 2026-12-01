@@ -97,7 +97,7 @@ dpn-federator-certificate-manager/
     ├── actions/cloud-login/action.yml
     ├── config/azure/<environment>-<cluster>.json
     └── workflows/
-        ├── dpn-gha-tls-cd.yml
+        ├── dpn-gha-tls-cd.yaml
         ├── dpn-gha-vault-https-cd.yaml
         ├── dpn-gha-vault-load-bundle-cd.yaml
         └── dpn-gha-certificate-manager-role-id-creation.yaml
@@ -197,9 +197,9 @@ On completion it publishes:
 - `truststore.jks` → Kubernetes secret `cert-manager-truststore`
 - The full working set (`ca/rootCA.key`, `ca/rootCA.crt`, `certs/vault-openssl.cnf`, `certs/vault.key`, `certs/vault.csr`, `certs/vault.crt`, `truststore.jks` — including private keys) as the `vault-tls-<environment>-<cluster>` workflow artifact (1-day retention) — download and secure it, then delete the artifact. Here `certs/vault.csr` is the Vault server CSR, already signed locally by the Root CA as `certs/vault.crt`
 
-> **DPN-wide alternative: `dpn-gha-tls-cd.yml`.** The Universal TLS workflow `dpn-gha-tls-cd.yml` (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**) also supports `cloud: azure`. Besides `environment`/`cluster`/`cloud`/`country`/`org`, it also takes `targetNamespace` (`ns-dpn-01` / `ns-dpn-health-01` — the namespace for `dpn-tls` + `fed-gateway-tls`, where Keycloak/Kafka/Federator run; default `ns-dpn-01`) and `createHealthTls` (boolean, default `true` — also creates `dpn-health-tls` in `ns-dpn-health-01`). In one run it generates one DPN Root CA (`CN=dpn-root`) and one wildcard server certificate (`CN=dpn-common`) with `.github/config/scripts/create-dpn-tls.sh`, publishes `VAULT-TLS-CERT` / `VAULT-TLS-KEY` (and, when `storePasswordsInSecretsBackend: true`, `VAULT-TRUSTSTORE-PASSWORD`, `KC-HTTPS-KEY-STORE-PASSWORD`, `KC-HTTPS-TRUST-STORE-PASSWORD`, `KC-SPI-TRUSTSTORE-FILE-PASSWORD`, `UNIVERSAL-DPN-CERT-PASSWORD`, `DSM-CLIENT-P12-PASSWORD`) to Key Vault with a +355-day expiry, and creates the `cert-manager-truststore`, `dpn-tls`, `fed-gateway-tls`, `dpn-health-tls` (when `createHealthTls: true`) and `tls-auth-secret` Kubernetes secrets. Its artifact `dpn-tls-azure-<environment>-<cluster>` also contains `certs/vault.key` + `certs/vault.csr` (`CN=vault`, wildcard SANs) — the CSR to sign at the DSM for [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml). It reads the keystore, truststore and client P12 passwords from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` secrets. **The Certificate Manager requires `tls-auth-secret`**, which `dpn-gha-vault-tls-bootstrap-cd.yaml` does not create — run `dpn-gha-tls-cd.yml` (or create it manually per [Manual — DPN-wide TLS material](#manual--dpn-wide-tls-material-fills-an-automation-gap)). Both workflows write the same `VAULT-TLS-CERT` / `VAULT-TLS-KEY` objects, so whichever runs last determines Vault's server certificate.
+> **DPN-wide alternative: `dpn-gha-tls-cd.yaml`.** The Universal TLS workflow `dpn-gha-tls-cd.yaml` (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**) also supports `cloud: azure`. Besides `environment`/`cluster`/`cloud`/`country`/`org`, it also takes `targetNamespace` (`ns-dpn-01` / `ns-dpn-health-01` — the namespace for `dpn-tls` + `fed-gateway-tls`, where Keycloak/Kafka/Federator run; default `ns-dpn-01`) and `createHealthTls` (boolean, default `true` — also creates `dpn-health-tls` in `ns-dpn-health-01`). In one run it generates one DPN Root CA (`CN=dpn-root`) and one wildcard server certificate (`CN=dpn-common`) with `.github/config/scripts/create-dpn-tls.sh`, publishes `VAULT-TLS-CERT` / `VAULT-TLS-KEY` (and, when `storePasswordsInSecretsBackend: true`, `VAULT-TRUSTSTORE-PASSWORD`, `KC-HTTPS-KEY-STORE-PASSWORD`, `KC-HTTPS-TRUST-STORE-PASSWORD`, `KC-SPI-TRUSTSTORE-FILE-PASSWORD`, `UNIVERSAL-DPN-CERT-PASSWORD`, `DSM-CLIENT-P12-PASSWORD`) to Key Vault with a +355-day expiry, and creates the `cert-manager-truststore`, `dpn-tls`, `fed-gateway-tls`, `dpn-health-tls` (when `createHealthTls: true`) and `tls-auth-secret` Kubernetes secrets. Its artifact `dpn-tls-azure-<environment>-<cluster>` also contains `certs/vault.key` + `certs/vault.csr` (`CN=vault`, wildcard SANs) — the CSR to sign at the DSM for [Step 3C](#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml). It reads the keystore, truststore and client P12 passwords from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` secrets. **The Certificate Manager requires `tls-auth-secret`**, which `dpn-gha-vault-tls-bootstrap-cd.yaml` does not create — run `dpn-gha-tls-cd.yaml` (or create it manually per [Manual — DPN-wide TLS material](#manual--dpn-wide-tls-material-fills-an-automation-gap)). Both workflows write the same `VAULT-TLS-CERT` / `VAULT-TLS-KEY` objects, so whichever runs last determines Vault's server certificate.
 >
-> **Install the DPN Root CA in operator workstations.** The DPN Root CA certificate this workflow (or `dpn-gha-tls-cd.yml`) generates (`ca/rootCA.crt` / `ca/dpn-root.crt` in the respective artifact) must be installed into the certificate store (Trusted Root Authority) of any VM or workstation used to operate the internal DPN user interfaces — otherwise browsers/tools on that machine will not trust the DPN platform's HTTPS endpoints.
+> **Install the DPN Root CA in operator workstations.** The DPN Root CA certificate this workflow (or `dpn-gha-tls-cd.yaml`) generates (`ca/rootCA.crt` / `ca/dpn-root.crt` in the respective artifact) must be installed into the certificate store (Trusted Root Authority) of any VM or workstation used to operate the internal DPN user interfaces — otherwise browsers/tools on that machine will not trust the DPN platform's HTTPS endpoints.
 
 #### Step 3B: Deploy and Initialise Vault (`dpn-gha-vault-https-cd.yaml`)
 
@@ -236,7 +236,7 @@ The workflow runs: **Validate Bundle Secrets** → **Cloud Login** → **Resolve
 
 > **Prerequisites for this step:**
 
-- `bootstrap.key` — this is the same `certs/bootstrap.key` `dpn-gha-tls-cd.yml` (Step 3A) published as a pipeline artifact, not a separately generated key
+- `bootstrap.key` — this is the same `certs/bootstrap.key` `dpn-gha-tls-cd.yaml` (Step 3A) published as a pipeline artifact, not a separately generated key
 - `certificate.pem`/`ca-chain.pem` — obtained by signing that run's `certs/bootstrap.csr` at the DSM Vault
 - Vault deployed and unsealed (Step 3B)
 - KV v2 enabled at `pki-client`
@@ -286,9 +286,9 @@ The root token remains required for the bundle-load workflow (Step 3C), which au
 
 ## Manual — DPN-wide TLS material (fills an automation gap)
 
-On the Azure/ADO path, a single pipeline (`dpn-tls-cd`) generates one self-signed Root CA and one wildcard server certificate, then publishes it in every format the platform needs — Vault's own PEM listener cert, plus the `dpn-tls`, `dpn-health-tls`, and `tls-auth-secret` Kubernetes secrets that Keycloak, Kafka, both Federators, and the health-monitoring `oauth2-proxy` gateways all read from. **On this GitHub Actions path the equivalent workflow is `dpn-gha-tls-cd.yml`** (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**), which supports `cloud: azure` and automates everything in this section — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml). `dpn-gha-vault-tls-bootstrap-cd.yaml` on its own only produces Vault's own TLS cert/key and `cert-manager-truststore`.
+On the Azure/ADO path, a single pipeline (`dpn-tls-cd`) generates one self-signed Root CA and one wildcard server certificate, then publishes it in every format the platform needs — Vault's own PEM listener cert, plus the `dpn-tls`, `dpn-health-tls`, and `tls-auth-secret` Kubernetes secrets that Keycloak, Kafka, both Federators, and the health-monitoring `oauth2-proxy` gateways all read from. **On this GitHub Actions path the equivalent workflow is `dpn-gha-tls-cd.yaml`** (**DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**), which supports `cloud: azure` and automates everything in this section — see the note in [Step 3A](#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml). `dpn-gha-vault-tls-bootstrap-cd.yaml` on its own only produces Vault's own TLS cert/key and `cert-manager-truststore`.
 
-The Azure values files for Federator Gateway, Health Monitoring's Kafka UI/OTel collector, and Data Pipelines **reference `dpn-tls` and `dpn-health-tls`** as pre-existing secrets, and the Certificate Manager's Deployment reads `tls-auth-secret`. If you cannot run `dpn-gha-tls-cd.yml`, create these by hand, once per environment/cluster — this section shows how, mirroring what `dpn-tls-cd` does on the ADO path (see [the ADO edition of this guide](../../azure-ado-beta/02-configuration/01-configure-dpn-vault-service.md#step1-generate-the-dpn-universal-tls-material) for the same steps in ADO-pipeline form).
+The Azure values files for Federator Gateway, Health Monitoring's Kafka UI/OTel collector, and Data Pipelines **reference `dpn-tls` and `dpn-health-tls`** as pre-existing secrets, and the Certificate Manager's Deployment reads `tls-auth-secret`. If you cannot run `dpn-gha-tls-cd.yaml`, create these by hand, once per environment/cluster — this section shows how, mirroring what `dpn-tls-cd` does on the ADO path (see [the ADO edition of this guide](../../azure-ado-beta/02-configuration/01-configure-dpn-vault-service.md#step1-generate-the-dpn-universal-tls-material) for the same steps in ADO-pipeline form).
 
 ### Step1: Generate the DPN universal TLS material
 
@@ -455,7 +455,7 @@ You'll end up with these artefacts:
 
 ### Step2: Publish to Azure Key Vault
 
-Use the same Key Vault object names `dpn-gha-tls-cd.yml` writes — `VAULT-TLS-CERT` / `VAULT-TLS-KEY` are the names the `vault-https` chart's `SecretProviderClass` reads (from `keyvault.name`), and the password objects are the names the other components' `SecretProviderClass`es read:
+Use the same Key Vault object names `dpn-gha-tls-cd.yaml` writes — `VAULT-TLS-CERT` / `VAULT-TLS-KEY` are the names the `vault-https` chart's `SecretProviderClass` reads (from `keyvault.name`), and the password objects are the names the other components' `SecretProviderClass`es read:
 
 ```bash
 KEY_VAULT_NAME="<KEY_VAULT_NAME>"
@@ -471,13 +471,13 @@ az keyvault secret set --vault-name "$KEY_VAULT_NAME" --name "UNIVERSAL-DPN-CERT
 az keyvault secret set --vault-name "$KEY_VAULT_NAME" --name "DSM-CLIENT-P12-PASSWORD" --value "$CLIENT_P12_PASS"
 ```
 
-If your Key Vault enforces a maximum-validity policy, add `--expires <date>` to each command (`dpn-gha-tls-cd.yml` uses +355 days).
+If your Key Vault enforces a maximum-validity policy, add `--expires <date>` to each command (`dpn-gha-tls-cd.yaml` uses +355 days).
 
 As on the ADO path, `KEYCLOAK-ADMIN-PASSWORD` / `KC-DB-PASSWORD` / `KC-SERVICE-CLIENT-SECRET` are not cert material and are not covered here — set those separately per [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md) and [Configure DPN Health Monitoring Service](03-configure-dpn-health-monitoring-service.md).
 
 ### Step3: Create the Kubernetes secrets
 
-If you are not running `dpn-gha-tls-cd.yml`, create the Kubernetes secrets the components read directly — the same shape `dpn-gha-tls-cd.yml` (and `dpn-tls-cd` on the ADO path) creates. `certificate-manager-secrets` is normally synced by the Certificate Manager's own `SecretProviderClass` when `keyvault.enabled: true` (as in the shipped Azure values files); create it by hand only if you deploy with `keyvault.enabled: false` and `existingSecret.name: "certificate-manager-secrets"`:
+If you are not running `dpn-gha-tls-cd.yaml`, create the Kubernetes secrets the components read directly — the same shape `dpn-gha-tls-cd.yaml` (and `dpn-tls-cd` on the ADO path) creates. `certificate-manager-secrets` is normally synced by the Certificate Manager's own `SecretProviderClass` when `keyvault.enabled: true` (as in the shipped Azure values files); create it by hand only if you deploy with `keyvault.enabled: false` and `existingSecret.name: "certificate-manager-secrets"`:
 
 ```bash
 NS="<targetNamespace>"        # e.g. ns-dpn-01
