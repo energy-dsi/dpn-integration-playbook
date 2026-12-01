@@ -533,4 +533,4 @@ There is no automatic renewal for a server certificate. Track its 60-day expiry 
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
-| Dec-2026 | DSI Assurance   | Final  | V2.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |

@@ -423,4 +423,4 @@ Image access setup and the workflow trigger are covered in [Step2](#step2-instal
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
-| Dec-2026 | DSI Assurance   | Final  | V2.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |

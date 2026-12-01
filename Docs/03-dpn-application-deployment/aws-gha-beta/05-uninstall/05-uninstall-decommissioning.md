@@ -692,4 +692,4 @@ If all commands return no DPN resources, the DPN platform has been successfully 
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
-| Dec-2026 | DSI Assurance   | Final  | V2.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |
