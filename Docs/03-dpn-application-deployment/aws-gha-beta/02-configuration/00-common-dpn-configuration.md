@@ -275,7 +275,7 @@ The following firewall rules must be applied by the organisation before installi
 | DPN Kubernetes subnet IP range | DPN Kubernetes VPC | DPN Kubernetes subnet | `signin.neso.energy` (NESO CIAM, external user authentication) | N/A | N/A | TLS | 443 | Outbound |
 | DPN Kubernetes subnet IP range | DPN Kubernetes VPC | DPN Kubernetes subnet | Organisation-specific URL for DPN-to-DPN data sharing | N/A | N/A | TLS | 443 | Bi-directional |
 
-> **Note:** The organisation-specific URL in the final row defines the target organisation with which data sharing will occur. These firewall rules must be opened from both organisations' network perspectives. The `dsi(xxx)` notation refers to the environment domains: `dsipreprod1` (Pre Production-Dev, pdev), `dsipreprod2` (Pre Production-test, ptest) and `dsipreprod3` (Pre Production-uat, puat). `ghcr.io` and `github.com` are scoped to `/energy-dsi/*`; a domain-level allow-list cannot enforce that scope.
+> **Note:** The organisation-specific URL in the final row defines the target organisation with which data sharing will occur. These firewall rules must be opened from both organisations' network perspectives. The `dsi(xxx)` notation refers to the `dev` and `test` environments.
 
 > DPN GRPC Federator Gateway uses HTTP/2 traffic over gRPC on port **443**. HTTP/2 traffic requires TCP passthrough to a Layer 4 network load balancer (an AWS NLB); Layer 7 load balancing may not be supported for this traffic for most layer 7 load balancers.
 
