@@ -177,7 +177,7 @@ DPN REST Federator Gateway custom images are found in GHCR with the following na
 
 | Image Name | GHCR Path | Tag |
 |---|---|---|
-| REST Federator Server | `<IMAGE_REGISTRY>/dpn-rest-federator-server` (e.g. `<your container registry>/dpn-rest-federator-server`) | `<version>` |
+| REST Federator Server | `<IMAGE_REGISTRY>/dpn-rest-federator-server` (e.g. `ghcr.io/energy-dsi/dpn-rest-federator-server`) | `<version>` |
 
 The REST Federator Gateway's 3rd party platform image is set in the `dpn-redis` chart's values files rather than pulled from GHCR:
 

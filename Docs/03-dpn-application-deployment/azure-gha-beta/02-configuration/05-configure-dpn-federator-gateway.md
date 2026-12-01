@@ -126,7 +126,7 @@ dpn-federator-gateway/
                 └── <environment>-<cluster>.yaml <- Your environment + cluster overrides
 ```
 
-> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at GitHub Container Registry via `image.repository`, e.g. `ghcr.io/energy-dsi/<image>` — the external release ships `values/azure/dev-dpn01.yaml` with `<<your specific value>>/<image>` placeholders - replace them with your GHCR path (the DSI-published GHCR images). Only the parameters most likely to change per deployment are listed below.
+> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at GitHub Container Registry via `image.repository`, e.g. `ghcr.io/energy-dsi/<image>`. Only the parameters most likely to change per deployment are listed below.
 
 ### Step3a: Configure Federator Server
 

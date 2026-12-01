@@ -81,7 +81,7 @@ In summary the following must be in place:
 
 ### Step2a. Configure GHCR Image Access
 
-All custom and third-party images are pulled from the registry set as `IMAGE_REGISTRY` in your environment config file (`<<your specific value>>`, e.g. a GHCR path). If that registry is GHCR, note that GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
+All custom and third-party images are pulled from the registry set as `IMAGE_REGISTRY` in your environment config file (`ghcr.io/energy-dsi`). If that registry is GHCR, note that GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
 
 Create a GitHub Personal Access Token with `read:packages` scope, then create a Kubernetes secret from it:
 
