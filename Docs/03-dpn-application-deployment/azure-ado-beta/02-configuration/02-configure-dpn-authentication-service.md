@@ -174,4 +174,3 @@ The uninstall pipeline (`dpn-keycloak-uninstall-cd.yaml`) retains the PostgreSQL
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 | 
-| Dec-2026 | DSI Assurance   | Final  | V1.0.1 | 

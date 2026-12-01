@@ -335,4 +335,3 @@ Verify that the mutual TLS certificates are correctly loaded in Vault and that t
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|-------------------------------------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
-| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |
