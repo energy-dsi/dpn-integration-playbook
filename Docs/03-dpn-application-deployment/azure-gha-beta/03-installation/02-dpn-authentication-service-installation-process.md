@@ -243,4 +243,4 @@ This workflow step can fail if it reaches Keycloak before the Service's endpoint
 | Review Date | Last Reviewed By | Status | Version |
 |-------------|-------------------|--------|---------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
-| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |

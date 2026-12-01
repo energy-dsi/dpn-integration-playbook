@@ -41,7 +41,7 @@ Aligns the AWS (GitHub Actions), Azure (GitHub Actions) and Azure (Azure DevOps)
 - Data Pipelines: a single `dpn-gha-self-service-cd.yaml` workflow now serves all clouds.
 - Health Monitoring: Thanos secret created from `charts/thanos/objstore-aws.yaml`; OTel Collector uses one remote-write exporter per Prometheus replica; uninstall `componentType` options updated.
 - Firewall rules: added `dsm01`, `auth`, `producer` and `producer-rest01` hosts, `signin.neso.energy` (NESO CIAM), and `ghcr.io` / `github.com` scoped to `/energy-dsi/*`.
-- Review Notes on every deployment page updated (aws-gha-beta V1.1.2, azure-gha-beta V1.1.1, azure-ado-beta V1.1.2 / V2.1.2 by component).
+- Review Notes on every deployment page updated to V2.1.2 where the page previously tracked V2.x, otherwise V1.1.2.
 
 ### Fixed
 

@@ -189,4 +189,4 @@ The final Validate stage confirms that each of the four `oauth2-proxy` gateways 
 | Review Date | Last Reviewed By | Status | Version |
 |-------------|-----------------|--------|---------|
 | Oct-2026 | DSI Assurance | Final | V1.0.0 |
-| Dec-2026 | DSI Assurance | Final | V1.1.1 |
+| Dec-2026 | DSI Assurance | Final | V1.1.2 |
