@@ -260,4 +260,4 @@ This pipeline step can fail if it reaches Keycloak before the Service's endpoint
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 | 
-| Dec-2026 | DSI Assurance   | Final  | V1.1.2 | 
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 | 

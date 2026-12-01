@@ -271,4 +271,4 @@ See the `dpn-rest-federator-gateway` repository's `demo/demo-runner-client` for 
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 | 
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 | 
-| Dec-2026 | DSI Assurance   | Final  | V1.1.2 | 
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 | 

@@ -436,4 +436,4 @@ Organisations should maintain:
 |-------------|------------------|--------|----------|
 | Sep-2026 | DSI Assurance   | Final  | V1.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V1.1.0 |
-| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.1.1 |

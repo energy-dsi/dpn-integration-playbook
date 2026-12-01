@@ -186,4 +186,4 @@ Image access setup and the workflow trigger are covered in [Step3](#step3-execut
 | Review Date | Last Reviewed By | Status | Semver Version (Major.Minor.Patch) |
 |-------------|------------------|--------|----------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
-| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |

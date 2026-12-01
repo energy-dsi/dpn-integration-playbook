@@ -248,4 +248,4 @@ Follow the same verification steps mentioned in step3c and step3d as above.
 | May-2026 | DSI Assurance   | Final  | V1.0.0 | 
 | Sep-2026 | DSI Assurance   | Final  | V2.0.0 |
 | Oct-2026 | DSI Assurance   | Final  | V2.1.0 |  
-| Dec-2026 | DSI Assurance   | Final  | V2.1.2 |  
+| Dec-2026 | DSI Assurance   | Final  | V2.1.1 |  

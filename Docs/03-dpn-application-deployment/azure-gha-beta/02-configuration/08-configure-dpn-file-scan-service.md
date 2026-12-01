@@ -177,4 +177,4 @@ Both `FILESCAN-CLIENT-ID` and `FILESCAN-CLIENT-SECRET` must already exist in `ke
 | Review Date | Last Reviewed By | Status | Version |
 |-------------|-----------------|--------|---------|
 | Oct-2026 | DSI Assurance   | Final  | V1.0.0 |
-| Dec-2026 | DSI Assurance   | Final  | V1.1.2 |
+| Dec-2026 | DSI Assurance   | Final  | V1.0.1 |
