@@ -126,7 +126,7 @@ dpn-federator-gateway/
                 └── <environment>-<cluster>.yaml <- Your environment + cluster overrides
 ```
 
-> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at GitHub Container Registry via `image.repository`, e.g. `ghcr.io/energy-dsi/<image>` — the provided Azure values files already do this; keep them on the DSI-published GHCR images. Only the parameters most likely to change per deployment are listed below.
+> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at GitHub Container Registry via `image.repository`, e.g. `ghcr.io/energy-dsi/<image>` — the external release ships `values/azure/dev-dpn01.yaml` with `<<your specific value>>/<image>` placeholders - replace them with your GHCR path (the DSI-published GHCR images). Only the parameters most likely to change per deployment are listed below.
 
 ### Step3a: Configure Federator Server
 
@@ -266,7 +266,7 @@ The workflow sets `PARAMETERS_FILE=.github/config/azure/<environment>-<cluster>.
 | `cluster` | The **single** target DPN cluster — `dpn01` or `dpn02` (default `dpn01`). Deploy one cluster at a time; the Client is configured for this one cluster |
 | `cloud` | `azure` / `aws` / `gcp` — the default is `aws`, so select `azure` explicitly on this path |
 | `imageTag` | **Required**, no default — tag of the Federator images to deploy (from the CI build or prebuilt DSI image); applied to both `federatorServer.image.tag` and `federatorClient.image.tag` |
-| `serverImageRepository` | Optional — override the Server image path after `ghcr.io/energy-dsi/` for this run only (e.g. `dpn-federator-server`). Leave blank to use the environment's configured repository |
+| `serverImageRepository` | Optional — override the Server image path after the config JSON's `IMAGE_REGISTRY` for this run only (e.g. `dpn-federator-server`). Leave blank to use the environment's configured repository |
 | `clientImageRepository` | Optional — same override for the Client image path (e.g. `dpn-federator-client`). Leave blank to use the environment's configured repository |
 
 To run it: **Actions → DPN CD - Federator Gateway → Run workflow**, fill in the inputs, then **Run workflow**. On success, the deployed image digests are captured as a workflow artifact.

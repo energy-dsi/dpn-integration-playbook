@@ -123,7 +123,7 @@ dpn-federator-gateway/
             └── values/aws/<environment>-<cluster>.yaml <- Your environment + cluster overrides
 ```
 
-> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at the container registry via `image.repository`. Set these to your registry, e.g. `ghcr.io/energy-dsi/<image>` (the path used by the checked-in AWS values files). Only the parameters most likely to change per deployment are listed below.
+> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at the container registry via `image.repository`. Set these to your registry, e.g. `ghcr.io/energy-dsi/<image>` (the external release ships `values/aws/dev-dpn01.yaml` with `<<your specific value>>/<image>` placeholders that you must replace). Only the parameters most likely to change per deployment are listed below.
 
 ### Step3a: Configure Federator Server
 
@@ -316,7 +316,7 @@ The workflow sets `PARAMETERS_FILE=.github/config/aws/<environment>-<cluster>.js
 | `cluster` | The **single** target DPN cluster — `dpn01` or `dpn02` (default `dpn01`). Deploy one cluster at a time; the Client is configured for this one cluster |
 | `cloud` | `azure` / `aws` / `gcp` (default `aws`) — select `aws` on this path |
 | `imageTag` | **Required**, no default — tag of the Federator images to deploy (from the CI build or prebuilt DSI image); applied to both `federatorServer.image.tag` and `federatorClient.image.tag` |
-| `serverImageRepository` | Optional — overrides the Server image path after `ghcr.io/energy-dsi/` for this run only (e.g. `dpn-federator-server`), passed as `federatorServer.image.repository`. Leave blank to use the values file's repository |
+| `serverImageRepository` | Optional — overrides the Server image path after the config JSON's `IMAGE_REGISTRY` for this run only (e.g. `dpn-federator-server`), passed as `federatorServer.image.repository`. Leave blank to use the values file's repository |
 | `clientImageRepository` | Optional — same override for the Client image path (e.g. `dpn-federator-client`), passed as `federatorClient.image.repository`. Leave blank to use the values file's repository |
 
 > When `serverImageRepository` / `clientImageRepository` are left blank, the image repositories come from `federatorServer.image.repository` / `federatorClient.image.repository` in the values file (e.g. `ghcr.io/energy-dsi/dpn-federator-server` / `ghcr.io/energy-dsi/dpn-federator-client`). The workflow rejects any of the three image inputs that has leading or trailing whitespace.

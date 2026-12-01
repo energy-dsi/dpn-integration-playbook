@@ -49,7 +49,7 @@ Consuming components resolve tokens against a realm on this Keycloak instance, f
 | 1 | **EKS cluster** and an IRSA-annotated ServiceAccount for AWS Secrets Manager | Needed for the Secrets Store CSI driver to pull the secrets in [Step2](#step2-configure-secrets). The IAM role (`dpn-keycloak-secrets-role` in the provided values files) is **not** created by `dpn-gha-keycloak-cd.yaml` — it must already exist and be able to read the entries under `secretsManager.secretPrefix`. See [Create the IAM role `dpn-keycloak-secrets-role` (IRSA)](#create-the-iam-role-dpn-keycloak-secrets-role-irsa) for the permission and trust policies |
 | 2 | **`dpn-tls` and `tls-auth-secret` Kubernetes secrets present in the namespace** | `dpn-tls` is an `Opaque` secret holding `ca.crt`/`keystore.jks`/`truststore.jks` (Java keystores, **not** a `kubernetes.io/tls` secret); `tls-auth-secret` holds the matching `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`. Both are created by the **DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1** workflow (`dpn-gha-tls-cd.yml`, in `dpn-federator-certificate-manager`) before Keycloak is deployed. See [Step3: Configure TLS](#step3-configure-tls) |
 | 3 | **Three secrets populated in AWS Secrets Manager** | See [Step2: Configure Secrets](#step2-configure-secrets) |
-| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
+| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`<<your specific value>>/keycloak`, `<<your specific value>>/postgres`, i.e. your image registry path); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
 | 5 | **Config JSON and values file populated for the `<environment>-<cluster>` combination, with `cloudProvider: aws` set** | See [Step4: Environment Configuration](#step4-environment-configuration) |
 
 > **One-time setup:** create the target namespace (`kubectl create namespace <namespace>`) and complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration) before running the CD workflow — it does not create the namespace for you.
@@ -193,7 +193,7 @@ serviceAccount:
 | `<namespace>` | The Keycloak namespace, `ns-dpn-01` |
 | `<service-account-name>` | The Keycloak ServiceAccount name. With `serviceAccount.name` left empty it defaults to the Helm release name, `dpn-keycloak` |
 
-> **Keep the scope narrow.** The permissions policy grants access only to `…/keycloak/*` under one environment's prefix. Do not widen it to `dpn/*` or `*`: other components (Kafka, certificate-manager, federator) have their own roles and prefixes. Create the role once per account — `dev-dpn01`, `dev-dpn02`, `test-dpn01` and `test-dpn02` each live in their own account with their own prefix.
+> **Keep the scope narrow.** The permissions policy grants access only to `…/keycloak/*` under one environment's prefix. Do not widen it to `dpn/*` or `*`: other components (Kafka, certificate-manager, federator) have their own roles and prefixes. Create the role once per account — each environment (e.g. `dev-dpn01`) lives in their own account with their own prefix.
 
 ---
 
@@ -245,8 +245,8 @@ root/
 | `secretsManager.secretPrefix` (and `secretsManager.enabled`) | Prefix of the Secrets Manager entries. The backend is chosen by `cloudProvider: aws`; the Keycloak templates read only `secretPrefix`, and the provided AWS values files also set `enabled: true` (see [Step2, Option A](#option-a--aws-secrets-manager-secretsmanagerenabled-true)) | `true` / `dpn/<env>-<cluster>/keycloak` |
 | `serviceAccount.create` / `serviceAccount.automountServiceAccountToken` / `serviceAccount.annotations` | IRSA ServiceAccount — required for the Secrets Manager path (`cloudProvider: aws`). The role is described in [Create the IAM role `dpn-keycloak-secrets-role` (IRSA)](#create-the-iam-role-dpn-keycloak-secrets-role-irsa) | `true` / `true` / `eks.amazonaws.com/role-arn: arn:aws:iam::<account-id>:role/dpn-keycloak-secrets-role` |
 | `imagePullSecret` | Name of the image pull secret (default empty = anonymous pulls) | `ghcr-pull-secret` |
-| `image.repository` | GHCR path for the Keycloak image (tag defaults to the chart's `image.tag`, `26.3.2`) | `ghcr.io/energy-dsi/keycloak` |
-| `postgres.image.repository` | GHCR path for the bundled PostgreSQL image (tag defaults to `postgres.image.tag`, `16-alpine`) | `ghcr.io/energy-dsi/postgres` |
+| `image.repository` | GHCR path for the Keycloak image (tag defaults to the chart's `image.tag`, `26.3.2`) | `<<your specific value>>/keycloak` |
+| `postgres.image.repository` | GHCR path for the bundled PostgreSQL image (tag defaults to `postgres.image.tag`, `16-alpine`) | `<<your specific value>>/postgres` |
 | `postgres.persistence.storageClassName` / `persistence.storageClass` | Storage class for the PostgreSQL PVC and the Keycloak per-replica PVCs | `gp3` |
 
 **Using a managed database instead of the bundled PostgreSQL:**
@@ -259,7 +259,7 @@ config:
   KC_DB_USERNAME: keycloak_db_user
 ```
 
-**Environments provided:** `dev`/`test` (both `dpn01` and `dpn02`).
+**Environments provided:** `dev-dpn01`; add further `<environment>-<cluster>` files for your own environments.
 
 ---
 
@@ -306,7 +306,7 @@ The workflow loads `.github/config/aws/<environment>-<cluster>.json` into the jo
 | `environment` | `test` | `dev` / `test` |
 | `cluster` | `dpn01` | `dpn01` / `dpn02` |
 | `cloud` | `aws` | `azure` / `aws` / `gcp` — select `aws` |
-| `keycloakImageRepository` | *(blank)* | Optional — path after `ghcr.io/energy-dsi/` (e.g. `keycloak`); blank uses the values file's `image.repository` |
+| `keycloakImageRepository` | *(blank)* | Optional — path after your image registry prefix (e.g. `keycloak`); blank uses the values file's `image.repository` |
 | `keycloakImageTag` | *(blank)* | Optional — blank uses the configured `image.tag` |
 | `postgresImageRepository` / `postgresImageTag` | *(blank)* | Same, for the bundled PostgreSQL image (`postgres.image.repository` / `postgres.image.tag`) |
 

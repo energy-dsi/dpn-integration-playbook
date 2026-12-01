@@ -81,7 +81,7 @@ In summary the following must be in place:
 
 ### Step2a. Configure GHCR Image Access
 
-All custom and third-party images are pulled from `ghcr.io/energy-dsi`. Even though the `energy-dsi` GHCR packages are **public**, GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
+All custom and third-party images are pulled from the registry set as `IMAGE_REGISTRY` in your environment config file (`<<your specific value>>`, e.g. a GHCR path). If that registry is GHCR, note that GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
 
 Create a GitHub Personal Access Token with `read:packages` scope, then create a Kubernetes secret from it:
 
@@ -102,7 +102,7 @@ Go to **Actions → DPN CD - Keycloak → Run workflow**, and supply:
 | `environment` | `dev` / `test` |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `aws` |
-| `keycloakImageRepository` | Optional — path after `ghcr.io/energy-dsi/`; blank uses the environment values file's configured repository |
+| `keycloakImageRepository` | Optional — path after your image registry prefix; blank uses the environment values file's configured repository |
 | `keycloakImageTag` | Optional — blank uses the environment values file's configured tag |
 | `postgresImageRepository` / `postgresImageTag` | Same, for the bundled PostgreSQL image |
 

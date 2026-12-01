@@ -131,7 +131,7 @@ Go to **Actions → DPN CD - REST Federator Gateway → Run workflow** (`.github
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (default is `aws`, so select it explicitly) |
 | `imageTag` | The REST Federator Server image tag to deploy (required) |
-| `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-rest-federator-server`). Leave blank to use `ghcr.io/energy-dsi/dpn-rest-federator-server` |
+| `imageRepository` | Optional. Image path after your container registry (e.g. `dpn-rest-federator-server`). Leave blank to use `<your container registry>/dpn-rest-federator-server` |
 
 The workflow runs **deploy-redis** (Helm release `dpn-redis`) then **deploy-rest-federator** (Helm release `dpn-rest-federator`), both into the config JSON's `NAMESPACE`. On Azure, **deploy-rest-federator** fetches the Vault truststore password from Key Vault (`TRUSTSTORE-PASSWORD`) before running **Helm Lint + Dry Run** and **Helm Deploy** — the AppRole `role-id` is read from the checked-in values file (populated manually in [Step2b](#step2b-one-time-vault-approle-setup)) rather than fetched from a secrets backend.
 
@@ -237,13 +237,13 @@ DPN REST Federator Gateway custom images are found in GHCR with the following na
 
 | Image Name | GHCR Path | Tag |
 |---|---|---|
-| REST Federator Server | `ghcr.io/energy-dsi/dpn-rest-federator-server` | `<version>` |
+| REST Federator Server | `<your container registry>/dpn-rest-federator-server` | `<version>` |
 
 The REST Federator Gateway's 3rd party platform image is set in the `dpn-redis` chart's Azure values files:
 
 | Purpose | Image (`redisCache.image.repository:tag`) |
 |---|---|
-| Redis | `ghcr.io/energy-dsi/dpn-redis:7.4-alpine` |
+| Redis | `<your container registry>/dpn-redis:7.4-alpine` |
 
 There is no separate GHCR-specific workflow to run — [Step2c](#step2c-execute-cd-workflow) above already deploys from these images by default.
 

@@ -118,8 +118,8 @@ Go to **Actions → DPN CD - Federator Gateway → Run workflow** in `dpn-federa
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws`, so select `azure` explicitly) |
 | `imageTag` | The Federator image tag to deploy — **required**, no default; applied to both the Federator Server and Client |
-| `serverImageRepository` | Optional — Server image path after `ghcr.io/energy-dsi/` (e.g. `dpn-federator-server`); leave blank to use the values file's repository |
-| `clientImageRepository` | Optional — Client image path after `ghcr.io/energy-dsi/` (e.g. `dpn-federator-client`); leave blank to use the values file's repository |
+| `serverImageRepository` | Optional — Server image path after the config JSON's `IMAGE_REGISTRY` (e.g. `dpn-federator-server`); leave blank to use the values file's repository |
+| `clientImageRepository` | Optional — Client image path after the config JSON's `IMAGE_REGISTRY` (e.g. `dpn-federator-client`); leave blank to use the values file's repository |
 
 The job runs on a `[self-hosted, vmss]` runner against the GitHub Environment `<environment>-<cluster>`, reads `.github/config/azure/<environment>-<cluster>.json`, logs in to Azure/AKS through the `.github/actions/cloud-login` composite action (GitHub OIDC with the `AZURE_CLIENT_ID` / `AZURE_TENANT_ID` secrets), checks cluster access with `helm ls` / `kubectl get all` in `ns-dpn-01` (this check is hard-coded to `ns-dpn-01`, independent of `NAMESPACE`), then runs `helm lint`, a `helm upgrade --install --dry-run`, and the real `helm upgrade --install` of release `dpn-platform`. It then waits for the rollout of `dpn-redis`, `dpn-zookeeper-src`, `dpn-zookeeper-target`, `dpn-kafka-src`, `dpn-kafka-target`, `dpn-kafka-ui`, and `dpn-federator-server-<N>` / `dpn-federator-client-<N>` (`<N>` is `1` for `dpn01`, `2` for `dpn02`). On success, the deployed image digests are captured as the `deployed-image-digest` workflow artifact.
 

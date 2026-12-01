@@ -44,7 +44,7 @@ Keycloak is deployed into `ns-dpn-01` over **standard one-way HTTPS** (`KC_HTTPS
 | 1 | **AKS cluster** with a user-assigned managed identity that can read the Key Vault | Needed for the Secrets Store CSI driver to pull the secrets in [Step2](#step2-configure-secrets). The chart's `SecretProviderClass` uses `useVMManagedIdentity: "true"` with `userAssignedIdentityID` set from `keyvault.clientID` |
 | 2 | **`dpn-tls` and `tls-auth-secret` Kubernetes secrets present in the namespace** | `dpn-tls` is an `Opaque` secret holding `ca.crt`/`keystore.jks`/`truststore.jks` (Java keystores, **not** a `kubernetes.io/tls` secret); `tls-auth-secret` holds the matching `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`. Both must be created before Keycloak is deployed. See [Step3: Configure TLS](#step3-configure-tls) |
 | 3 | **Three secrets populated in Azure Key Vault** | See [Step2: Configure Secrets](#step2-configure-secrets) |
-| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
+| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`<<your specific value>>/keycloak`, `<<your specific value>>/postgres`, i.e. your image registry path); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
 | 5 | **Config JSON and values file populated for the `<environment>-<cluster>` combination** | See [Step4: Environment Configuration](#step4-environment-configuration) |
 
 > **One-time setup:** create the target namespace ns-dpn-01 and ns-dpn-health-01 (`kubectl create namespace <namespace>`) and complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration) before running the CD workflow — it does not create the namespace for you.
@@ -122,8 +122,8 @@ root/
 | `service.loadBalancer.loadBalancerIP` | Static IP for Keycloak's internal LoadBalancer Service (rendered as the `azure-load-balancer-ipv4` annotation). Leave empty on first deploy — Azure auto-assigns one from the subnet — then pin the assigned IP here so it survives a Service recreation | `""`, then the assigned IP (e.g. `10.87.32.9`) |
 | `keyvault.name` / `keyvault.clientID` / `keyvault.tenantId` | Key Vault name, user-assigned managed identity client ID and tenant ID used by the `SecretProviderClass` (see [Step2](#step2-configure-secrets)) | `kv-dpn-azure-<env>-uks-<nnn>` / `<client-id>` / `<tenant-id>` |
 | `keyvault.secrets.dbPassword` / `.adminPassword` / `.serviceClientSecret` | Key Vault secret names (chart defaults shown) | `KC-DB-PASSWORD` / `KEYCLOAK-ADMIN-PASSWORD` / `KC-SERVICE-CLIENT-SECRET` |
-| `image.repository` | GHCR path for the Keycloak image (tag defaults to the chart's `image.tag`, `26.3.2`) | `ghcr.io/energy-dsi/keycloak` |
-| `postgres.image.repository` | GHCR path for the bundled PostgreSQL image (tag defaults to `postgres.image.tag`, `16-alpine`) | `ghcr.io/energy-dsi/postgres` |
+| `image.repository` | GHCR path for the Keycloak image (tag defaults to the chart's `image.tag`, `26.3.2`) | `<<your specific value>>/keycloak` |
+| `postgres.image.repository` | GHCR path for the bundled PostgreSQL image (tag defaults to `postgres.image.tag`, `16-alpine`) | `<<your specific value>>/postgres` |
 
 ---
 
@@ -133,7 +133,7 @@ Keycloak now runs as a **StatefulSet** rather than a Deployment, so scaling past
 
 | Parameter | Purpose | Default |
 |-----------|---------|---------|
-| `hpa.enabled` | Turn on the `HorizontalPodAutoscaler` (chart default `false`; the provided Azure `test-dpn01`/`test-dpn02` values files set `true`) | `false` |
+| `hpa.enabled` | Turn on the `HorizontalPodAutoscaler` (chart default `false`; the provided Azure values files do not set it) | `false` |
 | `hpa.minReplicas` / `hpa.maxReplicas` | Scaling bounds | `1` / `3` |
 | `hpa.cpuUtilization` / `hpa.memoryUtilization` | Target average utilization (%) that triggers scaling | `80` / `80` |
 | `hpa.scaleStep` | Pods added/removed per scaling step | `1` |
@@ -170,7 +170,7 @@ The workflow loads `.github/config/azure/<environment>-<cluster>.json` into the 
 | `environment` | `test` | `dev` / `test` |
 | `cluster` | `dpn01` | `dpn01` / `dpn02` |
 | `cloud` | `aws` | `azure` / `aws` / `gcp` — select `azure` |
-| `keycloakImageRepository` | *(blank)* | Optional — path after `ghcr.io/energy-dsi/` (e.g. `keycloak`); blank uses the values file's `image.repository` |
+| `keycloakImageRepository` | *(blank)* | Optional — path after your image registry prefix (e.g. `keycloak`); blank uses the values file's `image.repository` |
 | `keycloakImageTag` | *(blank)* | Optional — blank uses the configured `image.tag` |
 | `postgresImageRepository` / `postgresImageTag` | *(blank)* | Same, for the bundled PostgreSQL image (`postgres.image.repository` / `postgres.image.tag`) |
 
