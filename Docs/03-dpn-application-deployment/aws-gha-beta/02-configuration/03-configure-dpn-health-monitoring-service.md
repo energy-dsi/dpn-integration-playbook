@@ -18,6 +18,8 @@ The DPN Health Monitoring Service hosts the observability platform for DPN — K
 
 > **The Nginx observability proxy has been retired.** `dpn-nginx-observability` (basic-auth reverse proxy in front of OpenSearch/Jaeger/Perses/Kafka UI/Thanos) and its chart/CD workflow have been removed. Its role is now split between the **DPN Portal** (tile landing page, `charts/dpn-portal`) and one **`oauth2-proxy`** Keycloak-gateway release per UI — see [Step 2](#step-2-prepare-secrets-configuration) below.
 
+Perses is provisioned with a ready-made dashboard, **DPN Data Pipeline Metrics** (project `dpn-monitoring`), showing producer, consumer, file-scan and federator throughput, latency and failures (filterable by component, environment and cluster), plus collapsed OTel Collector and Prometheus health sections. The dashboard and the default `prometheus` datasource (`provisioning.datasourceUrl`, default `http://dpn-prometheus-health-ui:9081` in `charts/perses/values.yaml`) are delivered by the Perses chart's `dpn-perses-provisioning` ConfigMap; no manual setup is needed. The Perses Deployment uses the `Recreate` update strategy because its `dpn-perses-data` volume is `ReadWriteOnce`.
+
 ---
 
 ## Continuous Deployment (CD)
@@ -78,7 +80,7 @@ The Helm charts live under `charts/<chart>`. Each component workflow deploys `ch
 
 | secret-name | Secret value | Secret-Creation-Step |
 |-----------|--------------|----------------------|
-| dpn-mon-storage-connection-string | Thanos long-term object storage config (`objstore.yml` key) | Kubernetes Secret, created manually — see Step 1 |
+| dpn-mon-storage-connection-string | Thanos long-term object storage config (`objstore.yml` key) | Kubernetes Secret, created by `dpn-gha-prometheus-cd.yaml` from `charts/thanos/objstore-aws.yaml` — see Step 1 |
 | dpn-health-tls | `kubernetes.io/tls` cert/key/CA used by `oauth2-proxy` and the OTel Collector's TLS OTLP receivers | Kubernetes Secret, created manually (not created by this pipeline) |
 | dpn/<environment>-<cluster>/keycloak/KC_SERVICE_CLIENT_SECRET | The `dpn-service-client` Keycloak client credential | AWS Secrets Manager secret, created manually |
 | dpn/<environment>-<cluster>/opensearch/ADMIN_PASSWORD | OpenSearch admin user password | AWS Secrets Manager secret, created manually before deployment |
@@ -95,7 +97,7 @@ Trigger it via **Actions → DPN Health Monitoring → Run workflow**, supplying
 **What the pipeline does *not* automate:**
 - The Keycloak `dpn-service-client` credential must already exist in AWS Secrets Manager, at `dpn/<environment>-<cluster>/keycloak/KC_SERVICE_CLIENT_SECRET` — the same secret `dpn-gha-keycloak-cd.yaml` (DPN Authentication Service) reads on its AWS deploy path; neither workflow creates it, so load it before deploying Keycloak (see [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md)).
 - The `dpn-health-tls` Secret (a `kubernetes.io/tls` Secret holding `tls.crt`, `tls.key` and `ca.crt`) must already exist in `ns-dpn-health-01` — every `oauth2-proxy` release and the OTel Collector's TLS-enabled OTLP receivers consume it, and none of them create it.
-- The Kubernetes Secret backing Thanos' long-term object storage (see [Step 1](#step-1-prepare-environment-configuration-file)) — no workflow creates it.
+- The Thanos S3 bucket and the IAM role (IRSA) that lets Prometheus' ServiceAccount read and write it (see [Step 1](#step-1-prepare-environment-configuration-file)) — the `dpn-mon-storage-connection-string` Secret itself is created by `dpn-gha-prometheus-cd.yaml` on AWS.
 - A DPN Portal container image already built and pushed to GHCR, with its tag known ahead of triggering the workflow — this repository's pipeline deploys that image, it does not build it.
 
 See the [installation guide](../03-installation/03-dpn-health-monitoring-service-installation-process.md) for the exact commands.
@@ -116,7 +118,7 @@ root/
 
 This config file's keys are the same common ones described in [Step2.2: AWS Environment Configuration](00-common-dpn-configuration.md#step22-aws-environment-configuration) — this service has no health-monitoring-specific keys of its own in that JSON file. Of those keys, the orchestrator only passes `AWS_REGION`, `AWS_ACCOUNT_ID` and `EKS_CLUSTER` on to the component workflows on the AWS path; the namespace is fixed to `ns-dpn-health-01` by the orchestrator itself, regardless of the file's `NAMESPACE` value. Two things beyond the JSON file still need preparing per environment/cluster before deploying:
 
-- **Thanos' long-term object storage.** `charts/prometheus/values/aws/<environment>-<cluster>.yaml` points Thanos' sidecar at `objectStorageConfig.name: dpn-mon-storage-connection-string` — a Kubernetes Secret (key `objstore.yml`) that you must create yourself; no workflow creates it. As currently checked in, this chart reuses the **same Secret name and shape as the Azure path** (an `objstore.yml` blob), rather than an IRSA-scoped ServiceAccount + bucket name — confirm with your platform team which S3 authentication method (static keys inside `objstore.yml`, or IRSA) your organisation intends before relying on this, since no IRSA role or ServiceAccount annotation ships in this chart for Thanos itself.
+- **Thanos' long-term object storage.** `charts/prometheus/values/aws/<environment>-<cluster>.yaml` points Thanos' sidecar at `objectStorageConfig.name: dpn-mon-storage-connection-string`. On AWS, `dpn-gha-prometheus-cd.yaml` creates that Kubernetes Secret (key `objstore.yml`) on every run from `charts/thanos/objstore-aws.yaml` (`type: S3`, no access keys — credentials come from IRSA via the `eks.amazonaws.com/role-arn` annotation on the Prometheus ServiceAccount). Set `config.bucket` (and `region`/`endpoint` if different) in that file to your own environment's bucket before deploying — the checked-in value is a dev-environment bucket name — and make sure the IRSA role grants access to it.
 - **The DPN Portal image.** The orchestrator's `portalImageTag` input (and optionally `portalImageRepository`, default `dpn-portal`) is supplied at trigger time, not read from the JSON config file — see [Continuous Deployment (CD)](#continuous-deployment-cd) above.
 
 > **Image path convention.** This service's AWS values files (OpenSearch, Prometheus/Thanos/Alertmanager, Perses, OTel Collector, Data Prepper, Jaeger, and the Kafka/Zookeeper/Kafka UI images used by its Kafka stack) reference GHCR at the path `ghcr.io/energy-dsi/<component>`. The DPN Portal image is set by `portalImageRepository`, which defaults to `dpn-portal`, i.e. `ghcr.io/energy-dsi/dpn-portal`. See [Reference: Container Images Used](../03-installation/03-dpn-health-monitoring-service-installation-process.md#reference-container-images-used) in the installation guide.
@@ -137,7 +139,7 @@ DPN Health Monitoring requires the following Kubernetes secrets/external secrets
 
 | secret-name | Secret value | Secret-Creation-Step |
 |-----------|--------------|----------------------|
-| dpn-mon-storage-connection-string | Thanos long-term object storage config (`objstore.yml` key) | Kubernetes Secret, created manually — see [Step 1](#step-1-prepare-environment-configuration-file) |
+| dpn-mon-storage-connection-string | Thanos long-term object storage config (`objstore.yml` key) | Kubernetes Secret, created by `dpn-gha-prometheus-cd.yaml` from `charts/thanos/objstore-aws.yaml` — see [Step 1](#step-1-prepare-environment-configuration-file) |
 | dpn-health-tls | `kubernetes.io/tls` cert/key/CA used by `oauth2-proxy` and the OTel Collector's TLS OTLP receivers | Kubernetes Secret, created manually (not created by this pipeline) |
 | dpn/`<environment>-<cluster>`/keycloak/KC_SERVICE_CLIENT_SECRET | The `dpn-service-client` Keycloak client credential | AWS Secrets Manager secret, created manually (also read by `dpn-gha-keycloak-cd.yaml`'s AWS deploy path) — must exist before `dpn-gha-oauth2-proxy-cd.yaml` runs |
 

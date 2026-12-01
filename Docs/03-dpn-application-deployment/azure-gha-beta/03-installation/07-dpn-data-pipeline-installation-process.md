@@ -168,25 +168,25 @@ Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`.g
 
 | Input | Value |
 |---|---|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` (default `dpn01`) |
 | `cloud` | `azure` (the default is `aws`, so change it) |
-| `imageTag` | The image tag to deploy dpn-self-service|
-| `selfServiceImagePath`| The dpn-self-service image path (default `dpn-self-service`) |
-| `consumerImageTag` | Image Tag for the consumer file/topic extractors |
+| `imageTag` | Image tag for `dpn-self-service` (default `1.0.1`) |
+| `selfServiceImagePath` | Image path for `dpn-self-service`, after `ghcr.io/energy-dsi/` (default `dpn-self-service`; a sub-folder such as `1.0.1/dpn-self-service` is allowed) |
+| `consumerImageTag` | Image tag for the consumer file and topic extractors (default `1.0.1`) |
 | `fileExtractorImagePath` | Image path for the consumer file extractor, after ghcr.io/energy-dsi/ (default `dpn-consumer-file-extractor`) |
 | `topicExtractorImagePath` | Image path for the consumer topic extractor, after ghcr.io/energy-dsi/ (default `dpn-consumer-topic-extractor`) | 
 
 In one run it:
 
-1. Verifies the `ns-dpn-dp-01` namespace exists.
-2. Installs `dpn-consumer-file-extractor` and `dpn-consumer-topic-extractor` from `blueprints/consumer/{file,topic}/extractor/charts`, applying `values/azure/<environment>-<cluster>.yaml` only if the chart ships one (otherwise the chart defaults are used), setting `imageName` to the release name, `imageTag` to the input and `cloudProviderType` to `azure`.
-3. Installs `dpn-self-service` from `service/charts` the same way, with `env.DPN_CLOUD_PROVIDER` and `loadBalancer.cloud` set to `azure` and `env.DPN_IMAGE_TAG` set to the input. The oauth2-proxy (Keycloak login, HTTPS) is enabled with `oauth2Proxy.externalUrl` set to the config JSON's `OAUTH2_PROXY_EXTERNAL_URL`, or else to the address of the existing `dpn-self-service-external` LoadBalancer. On a first deploy with neither, it installs once with the proxy off, waits up to 3 minutes for an IP, then redeploys with the proxy on — register `<that URL>/oauth2/callback` on `dpn-service-client` afterwards (the workflow prints a warning with the URL).
+1. Stops early if the config JSON still contains `TODO` placeholder values, then verifies the `ns-dpn-dp-01` namespace exists and that `dpn-keycloak-secrets` (key `KC_SERVICE_CLIENT_SECRET`) is present in it.
+2. Installs `dpn-consumer-file-extractor` and `dpn-consumer-topic-extractor` from `blueprints/consumer/{file,topic}/extractor/charts`, applying `values/azure/<environment>-<cluster>.yaml` only if the chart ships one (otherwise the chart defaults are used), setting `imageName` to the `fileExtractorImagePath` / `topicExtractorImagePath` input, `imageTag` to `consumerImageTag` and `cloudProviderType` to `azure`. The config JSON's `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`), when present, is passed as `imageRegistry`.
+3. Installs `dpn-self-service` from `service/charts` the same way, with `imageTag` and `imageName` from the `imageTag` and `selfServiceImagePath` inputs, and `env.DPN_CLOUD_PROVIDER` and `loadBalancer.cloud` set to `azure`. The workflow does not set `env.DPN_IMAGE_TAG` or `env.DPN_IMAGE_REGISTRY`: the tag the UI uses for the producer pods it creates comes from `service/charts/values/azure/<environment>-<cluster>.yaml` (shipped as `latest`). The oauth2-proxy (Keycloak login, HTTPS) is enabled with `oauth2Proxy.externalUrl` set to the config JSON's `OAUTH2_PROXY_EXTERNAL_URL`, or else to the address of the existing `dpn-self-service-external` LoadBalancer. On a first deploy with neither, it installs once with the proxy off, waits up to 3 minutes for an IP, then redeploys with the proxy on — register `<that URL>/oauth2/callback` on `dpn-service-client` afterwards (the workflow prints a warning with the URL).
 
 > **Notes:**
 > - The namespace itself is not created by the workflow and must exist already (see [AKS Namespace Configuration](../02-configuration/00-common-dpn-configuration.md#step23-aks-namespace-configuration)).
 > - Consumer scheduling defaults to `SCHEDULER_BACKEND: interval`. This is preconfigured in the consumer charts' `values.yaml`; keep the default (see the [Configuration Guide overview](../02-configuration/07-configure-dpn-data-pipelines.md#overview)).
-> - One other data pipeline CD workflow exists: **DPN CD - Data Pipelines** (`dpn-gha-data-pipelines-cd.yaml`, inputs `environment`, `cluster`, `cloud`, `configType`, `processType`, `productType`, `schemaType`, `imageTag`) helm-installs a single reference chart, `blueprints/<configType>/<processType>/<adaptor|extractor>/charts`, as release `dpn-<configType>-<processType>-<adaptor|extractor>-<productType>` into the config JSON's `NAMESPACE`. It always passes `-f <chart>/values/<cloud>/<environment>-<cluster>.yaml`, which the blueprint charts do not currently ship. Use `dpn-gha-self-service-cd.yaml` for the standard deployment.
+> - One other data pipeline CD workflow exists: **DPN CD - Data Pipelines** (`dpn-gha-data-pipelines-cd.yaml`, inputs `environment`, `cluster`, `cloud`, `configType`, `processType`, `productType`, `schemaType`, `imageTag`, optional `imageName`) helm-installs a single reference chart, `blueprints/<configType>/<processType>/<adaptor|extractor>/charts`, as release `dpn-<configType>-<processType>-<adaptor|extractor>-<productType>` into the config JSON's `NAMESPACE`. It always passes `-f <chart>/values/<cloud>/<environment>-<cluster>.yaml`, which the blueprint charts do not currently ship. Use `dpn-gha-self-service-cd.yaml` for the standard deployment.
 
 #### One-time setup for a new environment: create secrets and restart pods
 
@@ -308,11 +308,11 @@ kubectl create secret docker-registry ghcr-pull-secret \
 
 ### STEP-05b: Point the workflow at GHCR
 
-`.github/config/azure/<environment>-<cluster>.json` already sets `"IMAGE_REGISTRY": "ghcr.io/energy-dsi"` for every shipped environment, which the workflow passes to Helm as `imageRegistry` for the consumer charts. For the Self-Service chart, confirm `service/charts/values/azure/<environment>-<cluster>.yaml` also sets `imageRegistry: ghcr.io/energy-dsi`, `imagePullSecretName: ghcr-pull-secret`, `env.DPN_IMAGE_REGISTRY: ghcr.io/energy-dsi` and `env.DPN_IMAGE_PULL_SECRET: ghcr-pull-secret` — the AWS file `service/charts/values/aws/<environment>-<cluster>.yaml` is a working template.
+`.github/config/azure/<environment>-<cluster>.json` already sets `"IMAGE_REGISTRY": "ghcr.io/energy-dsi"` for every shipped environment, which the workflow passes to Helm as `imageRegistry` for the consumer charts. For the Self-Service chart, add the following to `service/charts/values/azure/<environment>-<cluster>.yaml`, which ships with only `env.DPN_IMAGE_TAG: latest`: `imageRegistry: ghcr.io/energy-dsi`, `imagePullSecretName: ghcr-pull-secret`, `env.DPN_IMAGE_REGISTRY: ghcr.io/energy-dsi` and `env.DPN_IMAGE_PULL_SECRET: ghcr-pull-secret`. The workflow does not pass the Self-Service registry, so these values come from this file. The AWS file `service/charts/values/aws/<environment>-<cluster>.yaml` is a working template.
 
 ### STEP-05c: Run and verify
 
-Run **DPN CD - Self-Service Data Pipelines** as described in [STEP-02b](#step-02b-execute-data-pipeline-cd-workflow) with `cloud: azure` and `imageTag` set to the DSI `<version>`, then validate as in [STEP-02c](#step-02c-validate-data-pipeline-cd-workflow).
+Run **DPN CD - Self-Service Data Pipelines** as described in [STEP-02b](#step-02b-execute-data-pipeline-cd-workflow) with `cloud: azure`, and `imageTag` and `consumerImageTag` set to the DSI `<version>`, then validate as in [STEP-02c](#step-02c-validate-data-pipeline-cd-workflow).
 
 ---
 

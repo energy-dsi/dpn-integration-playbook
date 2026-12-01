@@ -66,7 +66,7 @@ The distinction matters for what actually gets reverted:
 | DPN Data Pipeline | `dsi-data-pipelines-cd.yaml` | `dsi-data-pipelines-rollback-cd.yaml` | Use the manua helm rollback command |
 | DPN Federator Gateway | `azure-dpn-cd.yaml` | Use the manual `helm rollback dpn-platform` command in [Part 2](#part-2--dpn-federator-gateway-rollback) |
 | DPN REST Federator Gateway | `rest-federator-cd.yml` | Use the manual `helm rollback` commands in [Part 2a](#part-2a--dpn-rest-federator-gateway-rollback) |
-| DPN Authentication Service | `dpn-keycloak-cd.yaml` | Use the manual `helm rollback dpn-keycloak` command in [Part 2b](#part-2b--dpn-authentication-service-rollback) |
+| DPN Authentication Service | `dpn-keycloak-cd.yaml` | `dpn-keycloak-rollback-cd.yaml` — [Part 2b](#part-2b--dpn-authentication-service-rollback) |
 | DPN Federator Certificate Manager | `certificate-manager-cd.yaml` | `dpn-certificate-manager-rollback.yaml` | 
 | DPN File Scanning Service | `dpn-file-scan-service-cd.yml` | `dpn-file-scan-service-rollback-cd.yml` | 
 | DPN Health Monitoring Service | `monitoring-master-cd.yaml` | `monitoring-master-rollback-cd.yaml` | 
@@ -257,7 +257,7 @@ Deployed from the `dpn-authentication-service` repository as a single Helm relea
 
 **Strategy 1 — standard CD pipeline (`dpn-keycloak-cd.yaml`):** re-running it redeploys the same pinned Keycloak/PostgreSQL versions against whatever `values-<env>-<cluster>.yaml` currently contains. Useful only after a bad values change has already been reverted in git — it cannot roll back to an older Keycloak/PostgreSQL version on its own, since the pipeline always mirrors the same fixed versions.
 
-**Strategy 2 — no dedicated rollback pipeline was found; manual Helm-revision rollback:**
+**Strategy 2 — dedicated rollback pipeline (`dpn-keycloak-rollback-cd.yaml`), or manual Helm-revision rollback.** Trigger the pipeline with `ServiceConnection`, `environment`, `dpnCluster` and `revision` (`0` = previous stable release, the default), or run manually:
 
 ```bash
 helm rollback dpn-keycloak <rollbackRevision> -n ns-dpn-01

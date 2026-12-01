@@ -118,6 +118,7 @@ DSI proposes only the selective changes below; other parameters may be customise
 
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
+| `imagePullSecret` | Name of the image pull secret the pod uses (chart default `ghcr-pull-secret`); `imagePullSecrets` (list), if set, takes precedence | `ghcr-pull-secret` |
 | `managementNode.baseUrl` | DSI DSM Management Node URL for your environment | `https://management.dsm01.dsiXXX.neso.energy` |
 
 **OAuth2 (Management Node authentication)**

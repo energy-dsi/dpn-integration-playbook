@@ -49,7 +49,7 @@ This section describes the organisational readiness required before installing D
 
 The following conditions must be met:
 
-- organisation registration application verified and approved by DSM
+- Organisation registration application verified and approved by DSM
 - DPN Connection ID / Client ID received from DSM
 - Certificate issued and signed by the DSI Signing Authority via the DSM
 

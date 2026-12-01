@@ -47,9 +47,9 @@ Consuming components resolve tokens against a realm on this Keycloak instance, f
 | # | Prerequisite | Notes |
 |---|--------------|-------|
 | 1 | **EKS cluster** and an IRSA-annotated ServiceAccount for AWS Secrets Manager | Needed for the Secrets Store CSI driver to pull the secrets in [Step2](#step2-configure-secrets). The IAM role (`dpn-keycloak-secrets-role` in the provided values files) is **not** created by `dpn-gha-keycloak-cd.yaml` — it must already exist and be able to read the entries under `secretsManager.secretPrefix`. See [Create the IAM role `dpn-keycloak-secrets-role` (IRSA)](#create-the-iam-role-dpn-keycloak-secrets-role-irsa) for the permission and trust policies |
-| 2 | **`dpn-tls` and `tls-auth-secret` Kubernetes secrets present in the namespace** | `dpn-tls` is an `Opaque` secret holding `ca.crt`/`keystore.jks`/`truststore.jks` (Java keystores, **not** a `kubernetes.io/tls` secret); `tls-auth-secret` holds the matching `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`. Both are created by the **DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1** workflow (`dpn-gha-tls-cd.yml`, in `dpn-federator-certificate-manager`) before Keycloak is deployed. See [Step3: Configure TLS](#step3-configure-tls) |
+| 2 | **`dpn-tls` and `tls-auth-secret` Kubernetes secrets present in the namespace** | `dpn-tls` is an `Opaque` secret holding `ca.crt`/`keystore.jks`/`truststore.jks` (Java keystores, **not** a `kubernetes.io/tls` secret); `tls-auth-secret` holds the matching `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`. Both are created by the **DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1** workflow (`dpn-gha-tls-cd.yaml`, in `dpn-federator-certificate-manager`) before Keycloak is deployed. See [Step3: Configure TLS](#step3-configure-tls) |
 | 3 | **Three secrets populated in AWS Secrets Manager** | See [Step2: Configure Secrets](#step2-configure-secrets) |
-| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
+| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`, i.e. your image registry path); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
 | 5 | **Config JSON and values file populated for the `<environment>-<cluster>` combination, with `cloudProvider: aws` set** | See [Step4: Environment Configuration](#step4-environment-configuration) |
 
 > **One-time setup:** create the target namespace (`kubectl create namespace <namespace>`) and complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration) before running the CD workflow — it does not create the namespace for you.
@@ -124,7 +124,7 @@ Native AWS backend — no cross-cloud Key Vault dependency. Requires `serviceAcc
 
 Example `secretPrefix`: `dpn/<environment>-<cluster>/keycloak`. None of these three is created by a workflow — set them manually.
 
-> **Keystore/truststore passwords no longer come from the SecretProviderClass.** `KC_HTTPS_KEY_STORE_PASSWORD`/`KC_HTTPS_TRUST_STORE_PASSWORD` are read from the shared `tls-auth-secret` Kubernetes secret (keys `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`) created by `dpn-gha-tls-cd.yml`. That workflow also publishes `keycloak/KC_HTTPS_KEY_STORE_PASSWORD`, `keycloak/KC_HTTPS_TRUST_STORE_PASSWORD` and `keycloak/KC_SPI_TRUSTSTORE_FILE_PASSWORD` under `dpn/<environment>-<cluster>/` in Secrets Manager (when `storePasswordsInSecretsBackend: true`), but the Keycloak chart does not mount them.
+> **Keystore/truststore passwords no longer come from the SecretProviderClass.** `KC_HTTPS_KEY_STORE_PASSWORD`/`KC_HTTPS_TRUST_STORE_PASSWORD` are read from the shared `tls-auth-secret` Kubernetes secret (keys `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`) created by `dpn-gha-tls-cd.yaml`. That workflow also publishes `keycloak/KC_HTTPS_KEY_STORE_PASSWORD`, `keycloak/KC_HTTPS_TRUST_STORE_PASSWORD` and `keycloak/KC_SPI_TRUSTSTORE_FILE_PASSWORD` under `dpn/<environment>-<cluster>/` in Secrets Manager (when `storePasswordsInSecretsBackend: true`), but the Keycloak chart does not mount them.
 
 > **PostgreSQL first-install ordering.** The superuser password is read from the CSI-mounted file (`POSTGRES_PASSWORD_FILE`) rather than the synced Kubernetes secret directly, because the CSI driver only creates that secret once a pod has actually mounted the `SecretProviderClass` — reading the file avoids a chicken-and-egg failure on the very first deploy. This applies to either secrets backend.
 
@@ -193,7 +193,7 @@ serviceAccount:
 | `<namespace>` | The Keycloak namespace, `ns-dpn-01` |
 | `<service-account-name>` | The Keycloak ServiceAccount name. With `serviceAccount.name` left empty it defaults to the Helm release name, `dpn-keycloak` |
 
-> **Keep the scope narrow.** The permissions policy grants access only to `…/keycloak/*` under one environment's prefix. Do not widen it to `dpn/*` or `*`: other components (Kafka, certificate-manager, federator) have their own roles and prefixes. Create the role once per account — `dev-dpn01`, `dev-dpn02`, `test-dpn01` and `test-dpn02` each live in their own account with their own prefix.
+> **Keep the scope narrow.** The permissions policy grants access only to `…/keycloak/*` under one environment's prefix. Do not widen it to `dpn/*` or `*`: other components (Kafka, certificate-manager, federator) have their own roles and prefixes. Create the role once per account — each environment (e.g. `dev-dpn01`) lives in their own account with their own prefix.
 
 ---
 
@@ -201,8 +201,8 @@ serviceAccount:
 
 Keycloak reads its certificate from the pre-existing `dpn-tls` secret (mounted read-only at `/cert`) rather than from Vault or the Certificate Manager — this is a platform/ingress-style certificate, not the DPN's DSM-signed federation certificate.
 
-1. Create `dpn-tls` (and `tls-auth-secret`) in the target namespace by running **Actions → DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1 → Run workflow** (`dpn-gha-tls-cd.yml`) with `cloud: aws`, your `environment`/`cluster`, and `targetNamespace: ns-dpn-01`. It generates one DPN root CA and a common server certificate (`.github/config/scripts/create-dpn-tls.sh`) and creates `dpn-tls` as an `Opaque` secret with `ca.crt`, `keystore.jks` and `truststore.jks`. The keystore/truststore/client-p12 passwords come from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` GitHub secrets.
-2. Find the alias of the server key inside `keystore.jks` (for a keystore generated by `dpn-gha-tls-cd.yml` it is `dpn-server`):
+1. Create `dpn-tls` (and `tls-auth-secret`) in the target namespace by running **Actions → DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1 → Run workflow** (`dpn-gha-tls-cd.yaml`) with `cloud: aws`, your `environment`/`cluster`, and `targetNamespace: ns-dpn-01`. It generates one DPN root CA and a common server certificate (`.github/config/scripts/create-dpn-tls.sh`) and creates `dpn-tls` as an `Opaque` secret with `ca.crt`, `keystore.jks` and `truststore.jks`. The keystore/truststore/client-p12 passwords come from the `DPN_TLS_KEYSTORE_PASSWORD`, `DPN_TLS_TRUSTSTORE_PASSWORD` and `DPN_TLS_CLIENT_P12_PASSWORD` GitHub secrets.
+2. Find the alias of the server key inside `keystore.jks` (for a keystore generated by `dpn-gha-tls-cd.yaml` it is `dpn-server`):
 
    ```sh
    kubectl get secret dpn-tls -n <namespace> \
@@ -214,7 +214,7 @@ Keycloak reads its certificate from the pre-existing `dpn-tls` secret (mounted r
    ```
 
 3. Set `config.KC_HTTPS_KEY_ALIAS` to that alias in the environment values file — Keycloak aborts at startup if the alias does not exist.
-4. Set `config.KC_HOSTNAME` to a DNS name the certificate's SANs actually cover. The certificate generated by `dpn-gha-tls-cd.yml` carries wildcard SANs `*.ns-dpn-01.svc.cluster.local`, `*.ns-dpn-health-01.svc.cluster.local` and `*.ns-dpn-dp-01.svc.cluster.local`, so the in-cluster Service name is covered. The chart default is `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443`; the provided AWS values files pin `dpn-keycloak.<namespace>.svc.cluster.local`.
+4. Set `config.KC_HOSTNAME` to a DNS name the certificate's SANs actually cover. The certificate generated by `dpn-gha-tls-cd.yaml` carries wildcard SANs `*.ns-dpn-01.svc.cluster.local`, `*.ns-dpn-health-01.svc.cluster.local` and `*.ns-dpn-dp-01.svc.cluster.local`, so the in-cluster Service name is covered. The chart default is `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443`; the provided AWS values files pin `dpn-keycloak.<namespace>.svc.cluster.local`.
 
    > **Pin `KC_HOSTNAME` rather than leaving it empty when a browser-facing consumer is involved.** With `KC_HOSTNAME` left dynamic, Keycloak derives its OIDC issuer/redirect URLs from whichever `Host` header the request arrived on — including internal server-to-server calls, which arrive on the in-cluster `svc.cluster.local` name. That hostname can then leak into a browser-facing authorize redirect (seen as `DNS_PROBE_FINISHED_NXDOMAIN` for browser-facing consumers). The provided AWS values files pin `KC_HOSTNAME` to Keycloak's stable internal Service DNS name (`dpn-keycloak.<namespace>.svc.cluster.local`) rather than the raw NLB hostname, which changes on every redeploy, and keep `KC_HOSTNAME_STRICT: "false"` so in-cluster callers still work. Browsers must therefore be able to resolve `*.svc.cluster.local` from outside the cluster (Route 53 Resolver / VPC DNS forwarding).
 
@@ -259,7 +259,7 @@ config:
   KC_DB_USERNAME: keycloak_db_user
 ```
 
-**Environments provided:** `dev`/`test` (both `dpn01` and `dpn02`).
+**Environments provided:** `dev-dpn01`; add further `<environment>-<cluster>` files for your own environments.
 
 ---
 
@@ -286,7 +286,9 @@ Deployed with the `dpn-gha-keycloak-cd.yaml` GitHub Actions workflow (display na
 root/
 └── .github/
     ├── workflows/
-    │   └── dpn-gha-keycloak-cd.yaml
+    │   ├── dpn-gha-keycloak-cd.yaml
+    │   ├── dpn-gha-keycloak-rollback.yaml    <- DPN Rollback - Keycloak
+    │   └── dpn-gha-keycloak-uninstall.yaml   <- DPN Uninstall - Keycloak
     ├── actions/
     │   └── cloud-login/
     │       └── action.yml
@@ -301,10 +303,10 @@ The workflow loads `.github/config/aws/<environment>-<cluster>.json` into the jo
 
 | Input | Default | Notes |
 |---|---|---|
-| `environment` | `test` | `dev` / `test` |
+| `environment` | `dev` | `dev` / `test` |
 | `cluster` | `dpn01` | `dpn01` / `dpn02` |
 | `cloud` | `aws` | `azure` / `aws` / `gcp` — select `aws` |
-| `keycloakImageRepository` | *(blank)* | Optional — path after `ghcr.io/energy-dsi/` (e.g. `keycloak`); blank uses the values file's `image.repository` |
+| `keycloakImageRepository` | *(blank)* | Optional — path after your image registry prefix (e.g. `keycloak`); blank uses the values file's `image.repository` |
 | `keycloakImageTag` | *(blank)* | Optional — blank uses the configured `image.tag` |
 | `postgresImageRepository` / `postgresImageTag` | *(blank)* | Same, for the bundled PostgreSQL image (`postgres.image.repository` / `postgres.image.tag`) |
 
@@ -312,7 +314,7 @@ The job runs under the GitHub Environment `<environment>-<cluster>`, uses Helm r
 
 > **Realm configuration is automatic, not manual.** After the Helm deploy, the workflow's "Configure Realm, Client, Roles and Audit Logging" step port-forwards to the internal Service and runs `charts/keycloak/scripts/configure-keycloak.sh`, which creates/updates the `dpn-realm` realm, the `DPN-Client` machine client, the shared `dpn-service-client` UI client (with every observability UI's redirect URI/web origin), realm roles (`dpnreader`, `dpnadmin`, and now **`dpnoperator`** — trigger/enable/disable DAGs and manage task state without edit/delete rights), matching groups, and session/audit settings — idempotently, on every deploy. When `cloud: aws`, `KC_ADMIN_PASSWORD` and `KC_SERVICE_CLIENT_SECRET` are read with `aws secretsmanager get-secret-value --secret-id dpn/<environment>-<cluster>/keycloak/KEYCLOAK_ADMIN_PASSWORD` and `.../keycloak/KC_SERVICE_CLIENT_SECRET`.
 >
-> **UI redirect hosts use stable internal hostnames.** The workflow no longer looks up each UI's LoadBalancer hostname — it leaves the `KC_UI_HOST_*` variables at `configure-keycloak.sh`'s own defaults, which point at each UI's stable internal Service DNS name (for example `KC_UI_HOST_PORTAL` defaults to `dpn-observability.ns-dpn-health-01.svc.cluster.local:8443`) rather than the raw AWS NLB hostname, which changes on every redeploy. Browsers must be able to resolve `*.svc.cluster.local` from outside the cluster (Route 53 Resolver / VPC DNS forwarding). The defaults also cover the Federator Gateway's Kafka UI (`KC_UI_HOST_KAFKA_UI_2`), its Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`) and the Self-Service UI (`KC_UI_HOST_DPN_PIPELINES_SELF_SERVICE`). It also registers redirect URIs and web origins on `dpn-service-client` for the observability `oauth2-proxy` gateways, from `KC_UI_HOST_JAEGER_PROXY` (default `dpn-oauth2-proxy-jaeger.ns-dpn-health-01.svc.cluster.local:16686`), `KC_UI_HOST_PERSES_PROXY` (`dpn-oauth2-proxy-perses.ns-dpn-health-01.svc.cluster.local:8083`) and `KC_UI_HOST_OPENSEARCH_DASHBOARDS_PROXY` (`dpn-oauth2-proxy-osd.ns-dpn-health-01.svc.cluster.local:5601`).
+> **UI redirect hosts use stable internal hostnames.** The workflow no longer looks up each UI's LoadBalancer hostname — it leaves the `KC_UI_HOST_*` variables at `configure-keycloak.sh`'s own defaults, which point at each UI's stable internal Service DNS name (for example `KC_UI_HOST_PORTAL` defaults to `dpn-observability.ns-dpn-health-01.svc.cluster.local:8443`) rather than the raw AWS NLB hostname, which changes on every redeploy. Browsers must be able to resolve `*.svc.cluster.local` from outside the cluster (Route 53 Resolver / VPC DNS forwarding). The defaults also cover the Federator Gateway's Kafka UI (`KC_UI_HOST_KAFKA_UI_2`), its Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`/`KC_UI_HOST_FEDERATOR_CLIENT_3`) and the Self-Service UI (`KC_UI_HOST_DPN_PIPELINES_SELF_SERVICE`). It also registers redirect URIs and web origins on `dpn-service-client` for the observability `oauth2-proxy` gateways, from `KC_UI_HOST_JAEGER_PROXY` (default `dpn-oauth2-proxy-jaeger.ns-dpn-health-01.svc.cluster.local:16686`), `KC_UI_HOST_PERSES_PROXY` (`dpn-oauth2-proxy-perses.ns-dpn-health-01.svc.cluster.local:8083`) and `KC_UI_HOST_OPENSEARCH_DASHBOARDS_PROXY` (`dpn-oauth2-proxy-osd.ns-dpn-health-01.svc.cluster.local:5601`).
 >
 > **Branding.** The realm now sets a custom login theme (`KC_LOGIN_THEME`, default `dpn-portal`, packaged from `charts/keycloak/themes/dpn-portal` by `templates/theme-configmap.yaml`) and header markup (`KC_DISPLAY_NAME_HTML`). Override either as an environment variable on the `configure-keycloak.sh` step if you need different branding per environment.
 >

@@ -80,7 +80,7 @@ The parameters required for running the pipeline are:
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02`, default `dpn01` (DSI provides two dpn configurations per environment — organisations may keep only one, e.g. `dpn01`, to run a single DPN cluster) |
 | `cloud` | `azure` (the input defaults to `aws`, so select `azure` explicitly; the other listed clouds are out of scope for this guide) |
 | `imageTag` | OTel Collector image tag — default `0.95.0` |
@@ -127,7 +127,7 @@ Confirm the `kafka.image.repository` / `zookeeper.image.repository` entries in `
 
 ### OTel Collector Metrics Never Show Up in Prometheus
 
-The OTel Collector's `prometheusremotewrite/metrics` exporter posts to Prometheus' `dpn-prometheus-health-ui` Service on port `9081` (the externally-published port, not Prometheus' own `9090`). If Prometheus was deployed without `enableRemoteWriteReceiver: true` in its values, every remote-write POST 404s; if the Service/port in the collector's config drifts from the one Prometheus actually publishes on for a given environment, every write instead times out. Confirm both match for the environment you deployed.
+The OTel Collector writes metrics with one `prometheusremotewrite/metrics-<n>` exporter per Prometheus replica (`prometheusRemoteWrite.replicas` in `charts/otel-collector/values.yaml`, default `2`), each posting straight to its own pod at `http://prometheus-dpn-prometheus-kube-promet-prometheus-<n>.prometheus-operated.ns-dpn-health-01.svc:9090/api/v1/write` (the `prometheusRemoteWrite.podPrefix`/`headlessService`/`port` values) — not through the `dpn-prometheus-health-ui` Service. Keep `prometheusRemoteWrite.replicas` equal to Prometheus' `prometheusSpec.replicas`, otherwise a replica is left without data or the collector writes to a pod that does not exist. If Prometheus was deployed without `enableRemoteWriteReceiver: true` in its values, every remote-write POST 404s. The collector's own `otelcol_*` metrics (`:8888`) are scraped through the chart's `ServiceMonitor` (`serviceMonitor.enabled`, labelled `release: dpn-prometheus`); set `serviceMonitor.enabled: false` on a cluster without the `monitoring.coreos.com` CRDs.
 
 ### DPN Portal Pod Fails to Pull Image
 

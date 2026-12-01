@@ -23,7 +23,6 @@ This section describes how to configure and deploy the **DPN REST Federator Gate
   - [Step3b: Configure Vault Authentication](#step3b-configure-vault-authentication)
     - [One-time AppRole setup (Azure, before first deploy)](#one-time-approle-setup-azure-before-first-deploy)
   - [Step3c: Configure Autoscaling](#step3c-configure-autoscaling)
-  - [Step3d: Configure Azure ServiceAccount (Workload Identity)](#step3d-configure-azure-serviceaccount-workload-identity)
   - [Step3e: Configure OTel Collector Security](#step3e-configure-otel-collector-security)
   - [Step3f: Configure Redis Security](#step3f-configure-redis-security)
 - [Step4: Configure Deployment Parameters](#step4-configure-deployment-parameters)
@@ -174,7 +173,7 @@ dpn-rest-federator-gateway/
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
 | `restFederatorServer.tls.enabled` | Whether this listener terminates HTTPS itself | `true` |
-| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate | `true` - **Note** - Set this value to `false` when the mTLS is negotiated over Edge proxy or at layer 7 load balancer |
+| `restFederatorServer.mtls.enabled` | Require inbound connections to present a client certificate. Defaults to `false` (chart default and all four Azure values files), so the gateway can sit behind infrastructure that cannot present one (e.g. health probes or an edge proxy) | `false` - set to `true` to require client certificates on this listener |
 | `restFederatorServer.backend.baseUrl` | Internal backend the gateway proxies authorised requests to | `https://<backend-service>:8080` |
 | `restFederatorServer.producerId` | This producer's identifier, as registered with the Management Node | `<producer-id>` |
 | `restFederatorServer.managementNode.baseUrl` | DSI DSM Management Node URL | `https://management.dsm01.dsiXXX.neso.energy` |
@@ -204,7 +203,7 @@ Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Se
 2. Publishes the generated **`secret-id`** to Key Vault (`KEY_VAULT_NAME`) as `VAULT-APPROLE-SECRET-ID-REST-FEDERATOR`, stamped with a +355-day expiry to satisfy the Key Vault maximum-validity governance policy.
 3. Prints the **`role-id`** in the run summary — set it as `restFederatorServer.vault.appRole.roleId` in `charts/dpn-rest-federator/values/azure/<environment>-<cluster>.yaml`, then redeploy.
 
-`workflow_dispatch` inputs: `environment` (`dev`/`test`, default `test`), `cluster` (`dpn01`/`dpn02`, default `dpn01`), `cloud` (default `aws` — select `azure`). The temporary script/policy files are removed from the Vault pod at the end of every run. Re-run the workflow before the Key Vault copy expires to rotate the `secret-id`, then redeploy.
+`workflow_dispatch` inputs: `environment` (`dev`/`test`, default `dev`), `cluster` (`dpn01`/`dpn02`, default `dpn01`), `cloud` (default `aws` — select `azure`). The temporary script/policy files are removed from the Vault pod at the end of every run. Re-run the workflow before the Key Vault copy expires to rotate the `secret-id`, then redeploy.
 
 > **Prerequisites:** Vault deployed and unsealed; the admin/root token available in Azure Key Vault as `VAULT-TOKEN`; KV v2 enabled at `pki-client`.
 
@@ -217,7 +216,7 @@ Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Se
 | `hpa.scaleUp.cpuUtilization` / `.memoryUtilization` | Target average utilisation (%) that triggers scale-up | `80` / `80` |
 | `hpa.scaleUpBehavior.stabilizationWindowSeconds` / `hpa.scaleDown.stabilizationWindowSeconds` | How long a scale-up/scale-down decision must hold before acting | `60` / `300` |
 
-No per-environment values file currently overrides these — every environment inherits the chart defaults above. Unlike the Vault/Key Vault wiring in [Step3b](#step3b-configure-vault-authentication) and [Step3d](#step3d-configure-azure-serviceaccount-workload-identity), the HPA template and its defaults are identical on the AWS path — see [Configure DPN REST Federator Gateway (AWS), Step3c](../../aws-gha-beta/02-configuration/06-configure-dpn-rest-federator-gateway.md#step3c-configure-autoscaling).
+No per-environment values file currently overrides these — every environment inherits the chart defaults above. Unlike the Vault/Key Vault wiring in [Step3b](#step3b-configure-vault-authentication), the HPA template and its defaults are identical on the AWS path — see [Configure DPN REST Federator Gateway (AWS), Step3c](../../aws-gha-beta/02-configuration/06-configure-dpn-rest-federator-gateway.md#step3c-configure-autoscaling).
 
 ### Step3e: Configure OTel Collector Security
 
@@ -272,7 +271,7 @@ dpn-rest-federator-gateway/
 | `cluster` | The target DPN cluster — `dpn01` or `dpn02` (default `dpn01`) |
 | `cloud` | Target cloud provider — `azure`, `aws`, or `gcp` (default `aws`, so select `azure`; gcp not yet supported — config pending). Resolves `.github/config/<cloud>/<environment>-<cluster>.json` |
 | `imageTag` | Tag of the REST Federator Server image to deploy (required) |
-| `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-rest-federator-server`) — leave blank to use `ghcr.io/energy-dsi/dpn-rest-federator-server`|
+| `imageRepository` | Optional. Image path after your container registry (e.g. `dpn-rest-federator-server`) — leave blank to use `ghcr.io/energy-dsi/dpn-rest-federator-server`|
 
 The **deploy-redis** job runs `helm lint` and a `--dry-run` before `helm upgrade --install dpn-redis`, then waits for the Redis Deployment (named by `redisCache.name`) to roll out. The **deploy-rest-federator** job likewise runs **Helm Lint + Dry Run** before **Helm Deploy**, overriding `restFederatorServer.image.repository`/`image.tag` from the inputs.
 

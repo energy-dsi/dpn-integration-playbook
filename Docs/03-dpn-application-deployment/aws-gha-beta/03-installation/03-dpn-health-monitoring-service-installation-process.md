@@ -30,7 +30,7 @@ This describes installation using the GitHub Actions orchestrator workflow `dpn-
 
 - An EKS cluster matching the target environment's config, with `ns-dpn-health-01` already created.
 - Completed [GitHub Actions Configuration](../02-configuration/00-common-dpn-configuration.md#step2-github-actions-configuration) for the target environment.
-- The Thanos S3 bucket name set in `charts/thanos/objstore-aws.yaml` (replacing the `thanos-bucket name` placeholder) and an IRSA role for Prometheus' ServiceAccount with access to it — the Prometheus workflow then creates the `dpn-mon-storage-connection-string` Secret (key `objstore.yml`) itself; see [Configure DPN Health Monitoring Service, Step 1](../02-configuration/03-configure-dpn-health-monitoring-service.md#step-1-prepare-environment-configuration-file).
+- The Thanos S3 bucket name set in `charts/thanos/objstore-aws.yaml` (`config.bucket`; the file ships with a dev-environment bucket name, so replace it with your own bucket for each environment) and an IRSA role for Prometheus' ServiceAccount with access to it — the Prometheus workflow then creates the `dpn-mon-storage-connection-string` Secret (key `objstore.yml`) itself from that file; see [Configure DPN Health Monitoring Service, Step 1](../02-configuration/03-configure-dpn-health-monitoring-service.md#step-1-prepare-environment-configuration-file).
 - The `tls-auth-secret` Secret (`KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD`) in `ns-dpn-health-01` (created by the TLS workflow) and the three OpenSearch passwords in AWS Secrets Manager under `dpn/<environment>-<cluster>/opensearch/` (`ADMIN_PASSWORD`, `KIBANASERVER_PASSWORD`, `DATAWRITER_PASSWORD`) — the workflow's first job, **Validate Required Secrets**, fails the run before Kafka if any is missing.
 - The `dpn-health-tls` Secret (`kubernetes.io/tls`, with `tls.crt`/`tls.key`/`ca.crt`) already present in `ns-dpn-health-01` — consumed by every `oauth2-proxy` release and the OTel Collector's TLS OTLP receivers.
 - The Keycloak `dpn-service-client` credential already present in AWS Secrets Manager at `dpn/<environment>-<cluster>/keycloak/KC_SERVICE_CLIENT_SECRET` (loaded manually; `dpn-gha-keycloak-cd.yaml`'s AWS deploy path reads it but does not create it) — `dpn-gha-oauth2-proxy-cd.yaml` provisions its own IRSA role and its own private copy of this secret automatically, but the underlying Keycloak-side secret has to exist first.
@@ -70,7 +70,7 @@ Go to **Actions → DPN Health Monitoring → Run workflow** , on the branch you
 
 | Input | Value |
 |-----------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02`, default `dpn01` (DSI provides two dpn configurations per environment — organisations may keep only one, e.g. `dpn01`, to run a single DPN cluster) |
 | `cloud` | `aws` (default; the input also lists other clouds, which are out of scope for this guide) |
 | `imageTag` | OTel Collector image tag — default `0.95.0` |
@@ -117,7 +117,7 @@ Confirm the `kafka.image.repository` / `zookeeper.image.repository` entries in `
 
 ### OTel Collector Metrics Never Show Up in Prometheus
 
-The OTel Collector's `prometheusremotewrite/metrics` exporter posts to Prometheus' `dpn-prometheus-health-ui` Service on port `9081` (the externally-published port, not Prometheus' own `9090`). If Prometheus was deployed without `enableRemoteWriteReceiver: true` in its values, every remote-write POST 404s; if the Service/port in the collector's config drifts from the one Prometheus actually publishes on for a given environment, every write instead times out. Confirm both match for the environment you deployed.
+The OTel Collector writes metrics with one `prometheusremotewrite/metrics-<n>` exporter per Prometheus replica (`prometheusRemoteWrite.replicas` in `charts/otel-collector/values.yaml`, default `2`), each posting straight to its own pod at `http://prometheus-dpn-prometheus-kube-promet-prometheus-<n>.prometheus-operated.ns-dpn-health-01.svc:9090/api/v1/write` (the `prometheusRemoteWrite.podPrefix`/`headlessService`/`port` values) — not through the `dpn-prometheus-health-ui` Service. Keep `prometheusRemoteWrite.replicas` equal to Prometheus' `prometheusSpec.replicas`, otherwise a replica is left without data or the collector writes to a pod that does not exist. If Prometheus was deployed without `enableRemoteWriteReceiver: true` in its values, every remote-write POST 404s. The collector's own `otelcol_*` metrics (`:8888`) are scraped through the chart's `ServiceMonitor` (`serviceMonitor.enabled`, labelled `release: dpn-prometheus`); set `serviceMonitor.enabled: false` on a cluster without the `monitoring.coreos.com` CRDs.
 
 ### DPN Portal Pod Fails to Pull Image
 

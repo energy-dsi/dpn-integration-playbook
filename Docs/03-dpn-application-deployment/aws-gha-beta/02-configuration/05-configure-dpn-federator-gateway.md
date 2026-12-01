@@ -123,7 +123,7 @@ dpn-federator-gateway/
             └── values/aws/<environment>-<cluster>.yaml <- Your environment + cluster overrides
 ```
 
-> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at the container registry via `image.repository`. Set these to your registry, e.g. `ghcr.io/energy-dsi/<image>` (the path used by the checked-in AWS values files). Only the parameters most likely to change per deployment are listed below.
+> All component images (`redis`, `zookeeperSrc/Target`, `kafkaSrc/Target`, `kafkaUI`, `federatorServer`, `federatorClient`) point at the container registry via `image.repository`. Set these to your registry, e.g. `ghcr.io/energy-dsi/<image>`. Only the parameters most likely to change per deployment are listed below.
 
 ### Step3a: Configure Federator Server
 
@@ -133,6 +133,7 @@ dpn-federator-gateway/
 | `federatorServer.idp.clientId` | Client ID received from DSM for this DPN node | `xxxxxxxx-xxxx-xxxx-xxxx-000000000000` |
 | `federatorServer.idp.jwksUrl` | JWKS endpoint for verifying identity tokens | `https://auth-mtls.dsm01.dsiXXX.neso.energy/realms/management-node/protocol/openid-connect/certs` |
 | `federatorServer.idp.tokenUrl` | Token endpoint for access tokens | `https://auth-mtls.dsm01.dsiXXX.neso.energy/realms/management-node/protocol/openid-connect/token` |
+| `federatorServer.idp.assertionLifetimeSeconds` | Optional. Lifetime in seconds of the `private_key_jwt` client assertion (its JWT `exp`) sent to the IdP; rendered as `idp.auth.assertion.lifetime.seconds`. Not set in `values.yaml` - the template defaults to `300` (5 minutes) | `300` |
 | `federatorServer.idp.authMode` / `.jwtAlgorithm` / `.jwtKeyAlias` | How the Server authenticates to the Management Node IdP. AWS values use `private_key_jwt`, signed with the `federator` key held in Vault (`vaultConfig.tlsBasePath` / `tlsKeystoreAlias`) | `private_key_jwt` / `RS256` / `federator` |
 | `federatorServer.redis.tlsEnabled` / `.truststorePath` | The chart's Redis only serves TLS (`--port 0 --tls-port 6379`), so the Server must connect over TLS. Point the truststore at the `dpn-tls` truststore mounted at `/etc/secrets` — the chart default `/tls/truststore.p12` does not exist when `vaultConfig.mountCertFileShare` is `false` | `true` / `/etc/secrets/truststore.jks` |
 | `federatorServer.service.internalLoadBalancer` | Whether the Server's NLB is internal-only. The Server's is commonly set to `"false"` (**internet-facing**) so external DPN nodes can reach it — unlike the Client, which stays internal | `"false"` |
@@ -150,6 +151,7 @@ dpn-federator-gateway/
 | `federatorClient.config.targetTopic` | Target topic for received data | `dp-consumer-topic-stage` |
 | `federatorClient.idp.clientId` | Client ID received from DSM | `xxxxxxxx-xxxx-xxxx-xxxx-000000000000` |
 | `federatorClient.idp.jwksUrl` / `tokenUrl` | IDP endpoints and grant mode (as Server) | `https://auth-mtls.dsm01.dsiXXX.neso.energy/...` / |
+| `federatorClient.idp.assertionLifetimeSeconds` | Optional. Lifetime in seconds of the `private_key_jwt` client assertion (its JWT `exp`) sent to the IdP; rendered as `idp.auth.assertion.lifetime.seconds`. Not set in `values.yaml` - the template defaults to `300` (5 minutes) | `300` |
 | `federatorClient.idp.authMode` / `.jwtKeyAlias` | Same `private_key_jwt` / `federator` settings as the Server. `idp.clientId` must be the same value on Server and Client | `private_key_jwt` / `federator` |
 | `federatorClient.redis.tlsEnabled` / `.truststorePath` | As for the Server — Redis is TLS-only, and the truststore is the `dpn-tls` truststore at `/etc/secrets` | `true` / `/etc/secrets/truststore.jks` |
 | `federatorClient.config.topicPrefix` | Prefix for the topics the Client creates for received data | `federated-client1` |
@@ -177,9 +179,11 @@ dpn-federator-gateway/
 | `kafka.authMode` | Security protocol for **every** Kafka listener (Source and Target) — `sasl_ssl` (production default), `ssl` (TLS only), or `plaintext` (dev/test only) | `sasl_ssl` |
 | `kafkaSrc.oauth.tokenEndpointUrl` / `kafkaTarget.oauth.tokenEndpointUrl` | Keycloak token endpoint used for `OAUTHBEARER` login/validation when `authMode: sasl_ssl` | `https://dpn-keycloak.<namespace>.svc.cluster.local:8443/realms/dpn-realm/protocol/openid-connect/token` |
 | `kafkaUI.oauth.clientId` | OIDC client ID Kafka UI itself authenticates with (separate from `kafkaUI.oidcRbac`, below) | as received from DSM/Keycloak |
-| `kafkaUI.tls.enabled` | Terminate HTTPS on Kafka UI's own listener, reusing the same `dpn-tls` keystore Kafka brokers and Redis already use. **Off by default** — only enable it in an environment where nothing else (e.g. an `oauth2-proxy`) depends on this listener staying plain HTTP, since Kafka UI drops its HTTP listener entirely once TLS is on | `false` |
+| `kafkaUI.tls.enabled` | Terminate HTTPS on Kafka UI's own listener, reusing the same `dpn-tls` keystore Kafka brokers and Redis already use. **Off in the chart default (`values.yaml`)**, but set to `true` in the checked-in AWS values files. Only leave it off where something else (e.g. an `oauth2-proxy`) depends on this listener staying plain HTTP, since Kafka UI drops its HTTP listener entirely once TLS is on - use `https://` to reach it | `true` |
 
 > **No separate Kafka OAuth secret is created.** With `sasl_ssl`, the brokers read the OAuth client secret from `dpn-keycloak-secrets`, key `KC_SERVICE_CLIENT_SECRET` (injected as `KAFKA_OAUTH_CLIENT_SECRET`) — the Kubernetes secret created by the DPN Authentication Service deployment, so that deployment must run first. The brokers' `OAUTHBEARER` settings (`KAFKA_SASL_OAUTHBEARER_*` token/JWKS/issuer/audience variables) appear in the pod environment only when `kafka.authMode` is `sasl_ssl`; the chart default is `plaintext`, so confirm the AWS values file sets it.
+
+> **Log level and Kafka retention.** The top-level `logLevel` value (chart default `INFO`) is injected as the `LOG_LEVEL` environment variable into the Federator Server and Client. `kafkaSrc.env.KAFKA_LOG_RETENTION_HOURS` / `kafkaTarget.env.KAFKA_LOG_RETENTION_HOURS` now default to `"4320"` (180 days) in `values.yaml`, replacing the previous `KAFKA_LOG_RETENTION_MS: "-1"` (retain forever); `KAFKA_LOG_RETENTION_MS` is only rendered when set. The checked-in AWS values files set only `KAFKA_LOG_RETENTION_HOURS`.
 
 > Switching `kafka.authMode` is a single value that reconfigures all broker listeners simultaneously — there is no need to change Kafka Source and Kafka Target separately. See [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md) to deploy the Keycloak instance and realm this depends on.
 
@@ -308,11 +312,11 @@ The workflow sets `PARAMETERS_FILE=.github/config/aws/<environment>-<cluster>.js
 
 | Input | Description |
 |-----------|-------------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | The **single** target DPN cluster — `dpn01` or `dpn02` (default `dpn01`). Deploy one cluster at a time; the Client is configured for this one cluster |
 | `cloud` | `azure` / `aws` / `gcp` (default `aws`) — select `aws` on this path |
 | `imageTag` | **Required**, no default — tag of the Federator images to deploy (from the CI build or prebuilt DSI image); applied to both `federatorServer.image.tag` and `federatorClient.image.tag` |
-| `serverImageRepository` | Optional — overrides the Server image path after `ghcr.io/energy-dsi/` for this run only (e.g. `dpn-federator-server`), passed as `federatorServer.image.repository`. Leave blank to use the values file's repository |
+| `serverImageRepository` | Optional — overrides the Server image path after the config JSON's `IMAGE_REGISTRY` for this run only (e.g. `dpn-federator-server`), passed as `federatorServer.image.repository`. Leave blank to use the values file's repository |
 | `clientImageRepository` | Optional — same override for the Client image path (e.g. `dpn-federator-client`), passed as `federatorClient.image.repository`. Leave blank to use the values file's repository |
 
 > When `serverImageRepository` / `clientImageRepository` are left blank, the image repositories come from `federatorServer.image.repository` / `federatorClient.image.repository` in the values file (e.g. `ghcr.io/energy-dsi/dpn-federator-server` / `ghcr.io/energy-dsi/dpn-federator-client`). The workflow rejects any of the three image inputs that has leading or trailing whitespace.

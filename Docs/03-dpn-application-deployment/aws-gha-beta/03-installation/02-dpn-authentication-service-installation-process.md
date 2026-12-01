@@ -44,7 +44,9 @@ The workflow (display name **DPN CD - Keycloak**), its config and the Keycloak H
 dpn-authentication-service/
 ├── .github/
 │   ├── workflows/
-│   │   └── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-rollback.yaml
+│   │   └── dpn-gha-keycloak-uninstall.yaml
 │   ├── actions/
 │   │   └── cloud-login/action.yml
 │   └── config/
@@ -63,7 +65,7 @@ Confirm the prerequisites before starting — see [Configure DPN Authentication 
 In summary the following must be in place:
 
 - EKS cluster, and an IRSA-annotated ServiceAccount for AWS Secrets Manager (`secretsManager.enabled: true`)
-- `dpn-tls` Kubernetes secret present in the target namespace (Java `keystore.jks`/`truststore.jks`, **not** a `kubernetes.io/tls` secret) and the shared `tls-auth-secret` (`KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`) — both created by **DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1** (`dpn-gha-tls-cd.yml`)
+- `dpn-tls` Kubernetes secret present in the target namespace (Java `keystore.jks`/`truststore.jks`, **not** a `kubernetes.io/tls` secret) and the shared `tls-auth-secret` (`KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`) — both created by **DPN CD - Prerequisite Pipeline (AWS Universal TLS) #1** (`dpn-gha-tls-cd.yaml`)
 - Three secrets populated in AWS Secrets Manager under `dpn/<environment>-<cluster>/keycloak/`: `KC_DB_PASSWORD`, `KEYCLOAK_ADMIN_PASSWORD`, `KC_SERVICE_CLIENT_SECRET` (the keystore/truststore passwords now come from `tls-auth-secret`, not the SecretProviderClass)
 - Target namespace created (the workflow does not create it)
 
@@ -79,7 +81,7 @@ In summary the following must be in place:
 
 ### Step2a. Configure GHCR Image Access
 
-All custom and third-party images are pulled from `ghcr.io/energy-dsi`. Even though the `energy-dsi` GHCR packages are **public**, GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
+All custom and third-party images are pulled from the registry set as `IMAGE_REGISTRY` in your environment config file (`ghcr.io/energy-dsi`). If that registry is GHCR, note that GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
 
 Create a GitHub Personal Access Token with `read:packages` scope, then create a Kubernetes secret from it:
 
@@ -100,7 +102,7 @@ Go to **Actions → DPN CD - Keycloak → Run workflow**, and supply:
 | `environment` | `dev` / `test` |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `aws` |
-| `keycloakImageRepository` | Optional — path after `ghcr.io/energy-dsi/`; blank uses the environment values file's configured repository |
+| `keycloakImageRepository` | Optional — path after your image registry prefix; blank uses the environment values file's configured repository |
 | `keycloakImageTag` | Optional — blank uses the environment values file's configured tag |
 | `postgresImageRepository` / `postgresImageTag` | Same, for the bundled PostgreSQL image |
 
@@ -154,7 +156,7 @@ The Deploy job runs `charts/keycloak/scripts/configure-keycloak.sh` automaticall
 
 Two things to confirm after every deploy:
 
-- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the two Federator Gateway Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`).
+- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the Federator Gateway Job Runner dashboards (primary and shared instances 2 and 3) (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`/`KC_UI_HOST_FEDERATOR_CLIENT_3`).
 - `KC_SERVICE_CLIENT_SECRET` in this environment's Secrets Manager matches the secret value already configured on the consuming services' side — this is a manual, hand-kept-in-sync value, not sourced from a shared location.
 
 ---
@@ -163,7 +165,7 @@ Two things to confirm after every deploy:
 
 ### Secrets Preflight Failure
 
-The workflow's "Key Vault Secret Preflight" step is Azure-only and is skipped for `cloud: aws`. On the AWS Secrets Manager path, a missing `KC_DB_PASSWORD`/`KEYCLOAK_ADMIN_PASSWORD`/`KC_SERVICE_CLIENT_SECRET` surfaces as a pod mount/CSI error instead (the rollout-status check then fails and prints `kubectl describe secretproviderclass dpn-keycloak-kv-secrets`), or as an `aws secretsmanager get-secret-value` error in the realm-configuration step. A missing `tls-auth-secret` stops the Keycloak pod from starting, because its keystore/truststore password environment variables reference it. Create the missing secret (re-run `dpn-gha-tls-cd.yml` for `dpn-tls`/`tls-auth-secret`) and re-run; check `kubectl describe pod` for the affected pod.
+The workflow's "Key Vault Secret Preflight" step is Azure-only and is skipped for `cloud: aws`. On the AWS Secrets Manager path, a missing `KC_DB_PASSWORD`/`KEYCLOAK_ADMIN_PASSWORD`/`KC_SERVICE_CLIENT_SECRET` surfaces as a pod mount/CSI error instead (the rollout-status check then fails and prints `kubectl describe secretproviderclass dpn-keycloak-kv-secrets`), or as an `aws secretsmanager get-secret-value` error in the realm-configuration step. A missing `tls-auth-secret` stops the Keycloak pod from starting, because its keystore/truststore password environment variables reference it. Create the missing secret (re-run `dpn-gha-tls-cd.yaml` for `dpn-tls`/`tls-auth-secret`) and re-run; check `kubectl describe pod` for the affected pod.
 
 ---
 
@@ -180,7 +182,7 @@ keytool -list -keystore keystore.jks \
     -o jsonpath='{.data.KEYSTORE_PASSWORD}' | base64 -d)"
 ```
 
-For a keystore generated by `dpn-gha-tls-cd.yml` the alias is `dpn-server`. Set `config.KC_HTTPS_KEY_ALIAS` in `dpn-authentication-service/charts/keycloak/values/aws/<environment>-<cluster>.yaml` to the alias listed, then re-run the CD workflow.
+For a keystore generated by `dpn-gha-tls-cd.yaml` the alias is `dpn-server`. Set `config.KC_HTTPS_KEY_ALIAS` in `dpn-authentication-service/charts/keycloak/values/aws/<environment>-<cluster>.yaml` to the alias listed, then re-run the CD workflow.
 
 ---
 

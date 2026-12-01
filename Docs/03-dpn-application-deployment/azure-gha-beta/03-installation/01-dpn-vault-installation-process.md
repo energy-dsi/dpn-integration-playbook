@@ -31,7 +31,7 @@ Every DPN node's certificate is generated and signed from the DSI portal's Certi
 
 ### Bootstrapping the Federator Certificate
 
-1. Download `certs/bootstrap.csr` from the `dpn-gha-tls-cd.yml` workflow's artifact (see [Configure DPN Vault Service, Step 3A](../02-configuration/01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml)) — do **not** generate a new key pair/CSR by hand; this file is already generated for you and must be the one you submit.
+1. Download `certs/bootstrap.csr` from the `dpn-gha-tls-cd.yaml` workflow's artifact (see [Configure DPN Vault Service, Step 3A](../02-configuration/01-configure-dpn-vault-service.md#step-3a-configure-bootstrap-vault-tls-dpn-gha-vault-tls-bootstrap-cdyaml)) — do **not** generate a new key pair/CSR by hand; this file is already generated for you and must be the one you submit.
 2. Request a **Federator bootstrap certificate** (portal `Type: BOOTSTRAP`, short-lived) from the DSI portal's Certificate Management page, submitting that CSR — see [DSI Certificate Management UI Guide, Step 6](../../../05-dpn-user-interfaces/10-dsi-certificate-management-ui-operations.md#3-walkthrough-issuing-a-certificate).
 3. Set the signed bundle — the same `bootstrap.key` from that artifact, plus the `certificate.pem`/`ca-chain.pem` DSM returns — as the `BOOTSTRAP_KEY` / `CERTIFICATE_PEM` / `CA_CHAIN_PEM` GitHub Actions secrets and run the bundle-load workflow — see [Configure DPN Vault Service, Step 3C](../02-configuration/01-configure-dpn-vault-service.md#step-3c-configure-certificate-bundle-dpn-gha-vault-load-bundle-cdyaml).
 
@@ -111,9 +111,9 @@ Go to **Actions → DPN CD - Vault HTTPS → Run workflow** and supply:
 | `cluster` | `dpn01` / `dpn02` (DSI provides two dpn configurations per environment. Organisations may keep only one such as dpn01 to run a single DPN cluster) |
 | `cloud` | `azure` |
 | `vaultImageTag` | Release version or image tag to pull from GHCR — default `1.16` |
-| `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`, e.g. `vault`) — leave blank to use the environment's configured repository |
+| `vaultImageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`, e.g. `vault`) — leave blank to use the environment's configured repository |
 | `runVaultInit` | Enable KV v2 + audit logging — default `true`, safe to re-run |
-| `storeRootTokenInAkv` | `true` on the first deploy, so the bundle-load workflow can read the root token |
+| `storeRootTokenInSecretsBackend` | `true` on the first deploy, so the bundle-load workflow can read the root token |
 
 > **Prerequisite:** Azure Key Vault auto-unseal must already be configured — see [Configure DPN Vault Service, Step 1](../02-configuration/01-configure-dpn-vault-service.md#step-1-prerequisites-before-vault-can-be-deployed) — otherwise this workflow's Vault Init step will fail against a sealed Vault.
 

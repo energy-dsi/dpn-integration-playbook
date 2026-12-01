@@ -153,6 +153,7 @@ Root-Repository
 | `federatorServer.idp.clientId` | Client ID received from DSM for this DPN node | `xxxxxxxx-xxxx-xxxx-xxxx-000000000000` |
 | `federatorServer.idp.jwksUrl` | JWKS endpoint for verifying identity tokens | `https://auth-mtls.dsm01.dsiXXX.neso.energy/realms/management-node/protocol/openid-connect/certs` |
 | `federatorServer.idp.tokenUrl` | Token endpoint for access tokens | `https://auth-mtls.dsm01.dsiXXX.neso.energy/realms/management-node/protocol/openid-connect/token` |
+| `federatorServer.idp.assertionLifetimeSeconds` | Optional. Lifetime in seconds of the `private_key_jwt` client assertion (its JWT `exp`) sent to the IdP; rendered as `idp.auth.assertion.lifetime.seconds`. Not set in `values.yaml` - the template defaults to `300` (5 minutes) | `300` |
 | `federatorServer.storage.azure.endpoint` | Blob endpoint of the **Server's** storage account | `https://st<env>dpn01<region>01.blob.core.windows.net` |
 
 > **`federatorServer.idp.clientId` (and the equivalent audience check on inbound requests) is now compared case-sensitively**, per RFC 7519 §4.1.3 — a client ID that previously matched regardless of case will now be rejected if its case doesn't match exactly what DSM issued. Confirm the value configured here matches DSM's registration byte-for-byte.
@@ -169,6 +170,7 @@ Root-Repository
 | `federatorClient.config.targetTopic` | Target topic for received data | `dp-consumer-topic-stage` |
 | `federatorClient.idp.clientId` | Client ID received from DSM | `xxxxxxxx-xxxx-xxxx-xxxx-000000000000` |
 | `federatorClient.idp.jwksUrl` / `tokenUrl` | IDP endpoints and grant mode (as Server) | `https://auth-mtls.dsm01.dsiXXX.neso.energy/...` / |
+| `federatorClient.idp.assertionLifetimeSeconds` | Optional. Lifetime in seconds of the `private_key_jwt` client assertion (its JWT `exp`) sent to the IdP; rendered as `idp.auth.assertion.lifetime.seconds`. Not set in `values.yaml` - the template defaults to `300` (5 minutes) | `300` |
 | `federatorClient.storage.azure.endpoint` | **Blob endpoint of the File Scan Service source storage account** if available else use a separate storage account (not the Server's account) | `https://stfss<env>dpn<region>01.blob.core.windows.net` |
 | `federatorClient.storage.provider` | `AZURE/S3/GCP/LOCAL` | Note. Important to set this value based on cloud provider. This parameter decides which storage provider to be invoked based on cloud type |
 | `federatorClient.storage.azure.container` | Container where inbound files are written (File Scan source container) | `dp-consumer-raw` |
@@ -214,6 +216,8 @@ The following parameter needs to be set if key vault is used as secret provider.
 | `kafkaSrc.tls.*` / `kafkaTarget.tls.*` | Broker's own TLS keystore/truststore paths and mTLS enforcement (`clientAuth: none` or `required`) — used whenever `authMode` is `ssl` or `sasl_ssl`, independent of the OAuth settings above | see chart defaults |
 
 > **Secrets this depends on.** The `oauth.*` fields above are non-secret config; the actual client secret and passwords are read at runtime from two existing secrets — `dpn-keycloak-secrets` (`KC_SERVICE_CLIENT_SECRET`, `KEYCLOAK_ADMIN_PASSWORD`) and `tls-auth-secret` (`KEYSTORE_PASSWORD`, `TRUSTSTORE_PASSWORD`, created by `dpn-tls-cd`). Provisioning `dpn-keycloak-secrets` is out of scope for this playbook — see [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md).
+
+> **Log level and Kafka retention.** The top-level `logLevel` value (chart default `INFO`) is injected as the `LOG_LEVEL` environment variable into the Federator Server and Client. `kafkaSrc.env.KAFKA_LOG_RETENTION_HOURS` / `kafkaTarget.env.KAFKA_LOG_RETENTION_HOURS` now default to `"4320"` (180 days) in `values.yaml`, replacing the previous `KAFKA_LOG_RETENTION_MS: "-1"` (retain forever); `KAFKA_LOG_RETENTION_MS` is only rendered when set. The checked-in `values-<env>-<cluster>.yaml` files set only `KAFKA_LOG_RETENTION_HOURS`.
 
 > Switching `kafka.authMode` is a single value that reconfigures all broker listeners simultaneously — there is no need to change Kafka Source and Kafka Target separately. See [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md) to deploy the Keycloak instance and realm this depends on.
 

@@ -58,10 +58,10 @@ Supported HTTP verbs: GET, POST, PUT, PATCH, DELETE.
 | 10 | **Container image tag available** | Supplied to the CD workflow as `imageTag` |
 | 11 | **Config JSON and values file populated for the `<environment>-<cluster>` combination** | See [Step3](#step3-environment-configuration) and [Step4](#step4-configure-deployment-parameters) |
 | 12 | **IAM role for the `ServiceAccount` (IRSA) created** | The `dpn-gha-rest-federator-cd.yaml` workflow's **Provision AWS IRSA Role + Secrets** step creates/updates the `dpn-rest-federator-secrets-role` role automatically on each run (idempotent). Its ARN must still be set as `serviceAccount.irsaRoleArn` in the values file — see [Step3d](#step3d-configure-aws-serviceaccount-irsa) and [Step4](#step4-configure-deployment-parameters) |
-| 13 | **Vault AppRole for this component provisioned, with its `role-id` and `secret-id` stored in AWS Secrets Manager** | There is no AppRole workflow for the REST Federator. Create the `rest-federator` AppRole in Vault yourself and store the IDs at the fixed paths in [Step3b](#step3b-configure-vault-authentication) **before** the first deploy |
+| 13 | **Vault AppRole for this component provisioned, with its `role-id` and `secret-id` stored in AWS Secrets Manager** | Run the **`DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)`** workflow (`dpn-gha-rest-federator-role-id-creation.yaml`) **before** the first deploy. It creates the `rest-federator` AppRole and policy in Vault and stores the IDs at the fixed paths in [Step3b](#step3b-configure-vault-authentication) |
 | 14 | **`ghcr-pull-secret` present in the deployment namespace** | The chart attaches it as `imagePullSecrets` on the gateway pod (and on the demo runner pods) to pull images from GHCR. Create it in the config JSON's `NAMESPACE` (for example `ns-dpn-01`) before the first deploy — see [Configure DPN Authentication Service](02-configure-dpn-authentication-service.md) for the create command. Check: `kubectl get secret ghcr-pull-secret -n <namespace> -o jsonpath='{.type}'` must return `kubernetes.io/dockerconfigjson` |
 
-> **No AppRole workflow for this component.** The REST Federator CD workflow only reads the `role-id` from AWS Secrets Manager and syncs the `secret-id` into the pod; it does not create the AppRole. Provision it as described in [Step3b](#step3b-configure-vault-authentication).
+> **The AppRole has its own workflow.** The REST Federator CD workflow only reads the `role-id` from AWS Secrets Manager and syncs the `secret-id` into the pod; it does not create the AppRole. Create it with `dpn-gha-rest-federator-role-id-creation.yaml`, as described in [Step3b](#step3b-configure-vault-authentication).
 
 ---
 
@@ -72,7 +72,7 @@ Only the backend API key (and, on AWS, the Vault AppRole secret-id) is provision
 | Secret | Mechanism | Purpose |
 |--------|-----------|---------|
 | Backend API key | **AWS Secrets Manager** (`<secretsManager.secretPrefix>/BACKEND_API_KEY`), synced by the CSI `SecretProviderClass` into the Kubernetes `Secret` named by `restFederatorServer.backend.apiKeySecret` (chart default `dpn-backend-api-key`/`apiKey`; the AWS values files set it to `dpn-rest-federator-server-secrets`/`BACKEND_API_KEY`, matching `keyvault.secretName`) | Authenticates the gateway to the internal backend (`X-Backend-Api-Key` header) |
-| Vault credentials | **AppRole** on AWS — the `secret-id` is stored by you at `<secretsManager.secretPrefix>/VAULT_APPROLE_SECRET_ID` (see [Step3b](#step3b-configure-vault-authentication)) and synced into the same CSI secret as the backend API key; the `role-id` is fetched at deploy time and passed via `--set` (see [Step3b](#step3b-configure-vault-authentication) and [Step4](#step4-configure-deployment-parameters))| Reads certificate material and keystore/truststore passwords from Vault |
+| Vault credentials | **AppRole** on AWS — the `secret-id` is stored by the AppRole workflow at `<secretsManager.secretPrefix>/VAULT_APPROLE_SECRET_ID` (see [Step3b](#step3b-configure-vault-authentication)) and synced into the same CSI secret as the backend API key; the `role-id` is fetched at deploy time and passed via `--set` (see [Step3b](#step3b-configure-vault-authentication) and [Step4](#step4-configure-deployment-parameters))| Reads certificate material and keystore/truststore passwords from Vault |
 | Vault truststore password | On AWS, published to `<secretsManager.secretPrefix>/VAULT_TRUSTSTORE_PASSWORD` and fetched by the CD workflow at deploy time — **must match the real AWS Vault truststore password**; a placeholder starts the pod but fails to open the truststore at runtime | Lets the gateway's outbound HTTPS client to Vault validate Vault's certificate |
 
 > **The Vault truststore password is rendered into the ConfigMap at `helm install`/`upgrade` time.** The CD workflow sets `restFederatorServer.vault.truststorePassword` from the `VAULT_TRUSTSTORE_PASSWORD` Secrets Manager entry. If that entry still holds `REPLACE_ME` or is wrong, the truststore cannot be opened and the pod fails to start. The pod also reads `VAULT_TOKEN` (optional) and `VAULT_TRUSTSTORE_PASSWORD` from Certificate Manager's secrets, so deploy [Certificate Manager](04-configure-dpn-certificate-manager.md) first.
@@ -114,7 +114,7 @@ dpn-rest-federator-gateway/
 
 ### Step3b: Configure Vault Authentication
 
-The REST Federator authenticates to Vault with its own AppRole. No GitHub Actions workflow creates it: the `dpn-gha-rest-federator-cd.yaml` workflow only reads the `role-id` from AWS Secrets Manager and syncs the `secret-id` into the pod. See [Provision the AppRole](#provision-the-approle-aws-before-first-deploy).
+The REST Federator authenticates to Vault with its own AppRole, created by the `dpn-gha-rest-federator-role-id-creation.yaml` workflow. The `dpn-gha-rest-federator-cd.yaml` workflow only reads the `role-id` from AWS Secrets Manager and syncs the `secret-id` into the pod. See [Provision the AppRole](#provision-the-approle-aws-before-first-deploy).
 
 | Parameter | Purpose | Example (placeholder) |
 |-----------|---------|-----------------------|
@@ -128,14 +128,15 @@ The REST Federator authenticates to Vault with its own AppRole. No GitHub Action
 
 #### Provision the AppRole (AWS, before first deploy)
 
-Do this once per `<environment>-<cluster>`, **after** Vault is deployed and initialised ([Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)) and **before** the first `dpn-gha-rest-federator-cd.yaml` run:
+Do this once per `<environment>-<cluster>`, **after** Vault is deployed, initialised and unsealed ([Configure DPN Vault Service, Step 3B](01-configure-dpn-vault-service.md#step-3b-deploy-and-initialise-vault-dpn-gha-vault-https-cdyaml)) and **before** the first `dpn-gha-rest-federator-cd.yaml` run. Prerequisites: KV v2 enabled at `pki-client`, and the Vault admin/root token stored in Secrets Manager at `dpn/<environment>-<cluster>/vault-https/VAULT_TOKEN`.
 
-1. In Vault (KV v2 enabled at `pki-client`), enable the `approle` auth method and write a policy that gives read and list access to `pki-client/data/node-net/client/*` and `pki-client/metadata/node-net/client/*`, plus read on `sys/mounts`.
-2. Create an AppRole role named `rest-federator` bound to that policy (reference settings: `token_ttl=1h`, `token_max_ttl=4h`, non-expiring `secret_id`).
-3. Store the **`secret-id`** (sensitive) in AWS Secrets Manager at `dpn/<environment>-<cluster>/rest-federator/VAULT_APPROLE_SECRET_ID`. This path must match `secretsManager.secretPrefix`.
-4. Store the **`role-id`** (not sensitive) at `dpn/<environment>-<cluster>/rest-federator/VAULT_APPROLE_ROLE_ID`. The CD workflow fetches it at deploy time.
+Run **Actions → DPN CD - REST Federator Role ID Creation (AWS Vault AppRole Setup)** (`dpn-gha-rest-federator-role-id-creation.yaml`) with `environment` (`dev` / `test`, default `dev`), `cluster` (`dpn01` / `dpn02`, default `dpn01`) and `cloud` (`azure` / `aws` / `gcp`, default `aws`). In one run it:
 
-To rotate the `secret-id`, generate a new one in Vault, update the Secrets Manager value, then re-run `dpn-gha-rest-federator-cd.yaml` and restart the pod so it picks up the refreshed value.
+1. Runs `scripts/vault/setup-approle.sh` in the `dpn-vault-https` pod: enables the `approle` auth method, writes `rest-federator-policy` (read and list on `pki-client/data/node-net/client/*` and `pki-client/metadata/node-net/client/*`, plus read on `sys/mounts`) and creates the `rest-federator` AppRole (`token_ttl=1h`, `token_max_ttl=4h`, non-expiring `secret_id`).
+2. Stores the **`secret-id`** (sensitive) in AWS Secrets Manager at `dpn/<environment>-<cluster>/rest-federator/VAULT_APPROLE_SECRET_ID`. This path must match `secretsManager.secretPrefix`.
+3. Stores the **`role-id`** (not sensitive) at `dpn/<environment>-<cluster>/rest-federator/VAULT_APPROLE_ROLE_ID`. The CD workflow fetches it at deploy time.
+
+To rotate the `secret-id`, re-run `dpn-gha-rest-federator-role-id-creation.yaml` (it generates a new `secret-id` and updates the Secrets Manager value), then re-run `dpn-gha-rest-federator-cd.yaml` and restart the pod so it picks up the refreshed value.
 
 ### Step3c: Configure Autoscaling
 
@@ -234,6 +235,7 @@ dpn-rest-federator-gateway/
 └── .github/
     ├── workflows/
     │   ├── dpn-gha-rest-federator-cd.yaml
+    │   ├── dpn-gha-rest-federator-role-id-creation.yaml  <- Vault AppRole setup (run first)
     │   └── dpn-gha-demo-runner-cd.yaml
     ├── actions/
     │   └── cloud-login/action.yml      <- Shared cloud login + EKS kubeconfig step
@@ -260,17 +262,17 @@ One-time repository setup (from the repository's `.github/workflows/README.md`):
 
 | Input | Description |
 |-----------|-------------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | The target DPN cluster — `dpn01` or `dpn02` (default `dpn01`) |
 | `cloud` | Target cloud provider — `azure`, `aws` or `gcp` (default `aws`). Resolves `.github/config/<cloud>/<environment>-<cluster>.json` |
 | `imageTag` | Tag of the REST Federator Server image to deploy (required) |
-| `imageRepository` | Optional. Image path after `ghcr.io/energy-dsi/` (e.g. `dpn-rest-federator-server`) — leave blank to use `<IMAGE_REGISTRY>/dpn-rest-federator-server`, where `IMAGE_REGISTRY` comes from the config JSON |
+| `imageRepository` | Optional. Image path after your container registry (e.g. `dpn-rest-federator-server`) — leave blank to use `<IMAGE_REGISTRY>/dpn-rest-federator-server`, where `IMAGE_REGISTRY` comes from the config JSON |
 
 On AWS, the **deploy-rest-federator** job runs three additional steps ahead of the Helm lint/deploy:
 
 1. **Provision AWS IRSA Role + Secrets** — creates/updates the `dpn-rest-federator-secrets-role` IAM role (idempotent) and seeds `BACKEND_API_KEY`/`VAULT_TRUSTSTORE_PASSWORD` placeholders in Secrets Manager if they don't already exist — see [Step3d](#step3d-configure-aws-serviceaccount-irsa).
 2. **Fetch Vault Truststore Password (AWS)** — reads `VAULT_TRUSTSTORE_PASSWORD` from Secrets Manager and passes it as `restFederatorServer.vault.truststorePassword`.
-3. **Fetch Vault AppRole Role ID (AWS)** — reads `VAULT_APPROLE_ROLE_ID` (stored beforehand — see [Step3b](#step3b-configure-vault-authentication)) and passes it as `restFederatorServer.vault.appRole.roleId`, so the checked-in values file placeholder never needs manual editing.
+3. **Fetch Vault AppRole Role ID (AWS)** — reads `VAULT_APPROLE_ROLE_ID` (created beforehand by `dpn-gha-rest-federator-role-id-creation.yaml` — see [Step3b](#step3b-configure-vault-authentication)) and passes it as `restFederatorServer.vault.appRole.roleId`, so the checked-in values file placeholder never needs manual editing.
 
 The **deploy-redis** job runs `helm lint` and a `--dry-run` before `helm upgrade --install dpn-redis`, then waits for the Redis Deployment (named by `redisCache.name`) to roll out. The **deploy-rest-federator** job likewise runs **Helm Lint + Dry Run** before **Helm Deploy**, overriding `restFederatorServer.image.repository`/`image.tag` from the inputs.
 

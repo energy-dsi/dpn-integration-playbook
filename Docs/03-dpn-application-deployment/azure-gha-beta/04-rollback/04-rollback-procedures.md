@@ -65,7 +65,7 @@ The distinction matters for what actually gets reverted:
 
 | Component | Standard CD workflow (Strategy 1) | Dedicated rollback workflow (Strategy 2) | 
 |-----------|--------------------------------------|-----------------------------------------------|
-| DPN Data Pipeline | `dpn-gha-data-pipelines-cd.yaml` | **DPN Rollback - Self-Service Data Pipelines** (`dpn-gha-self-service-rollback.yaml`) for `dpn-self-service`, `dpn-consumer-file-extractor` and `dpn-consumer-topic-extractor` in `ns-dpn-dp-01`; **DPN Rollback - Data Pipelines** (`dpn-gha-data-pipelines-rollback.yaml`) for any other release, by name, in `ns-dpn-01` — [Part 1](#part-1--dpn-data-pipeline-rollback) |
+| DPN Data Pipeline | `dpn-gha-self-service-cd.yaml` (`dpn-gha-data-pipelines-cd.yaml` for releases in `ns-dpn-01`) | **DPN Rollback - Self-Service Data Pipelines** (`dpn-gha-self-service-rollback.yaml`) for `dpn-self-service`, `dpn-consumer-file-extractor` and `dpn-consumer-topic-extractor` in `ns-dpn-dp-01`; **DPN Rollback - Data Pipelines** (`dpn-gha-data-pipelines-rollback.yaml`) for any other release, by name, in `ns-dpn-01` — [Part 1](#part-1--dpn-data-pipeline-rollback) |
 | DPN Federator Gateway | `dpn-gha-federator-gateway-cd.yaml` | **DPN Rollback - Federator Gateway** (`dpn-gha-federator-gateway-rollback.yaml`) for `dpn-platform` — [Part 2](#part-2--dpn-federator-gateway-rollback) |
 | DPN Federator Certificate Manager | `dpn-gha-certificate-manager-cd.yaml` (and `dpn-gha-vault-https-cd.yaml` for Vault) | **DPN Rollback - Certificate Manager** (`dpn-gha-certificate-manager-rollback.yaml`) for `dpn-certificate-manager` and `vault-https`; manual `helm rollback` only for the legacy `vault` release — [Part 3](#part-3--dpn-federator-certificate-manager-rollback) |
 | DPN File Scanning Service | `dpn-gha-file-scan-cd.yaml` | **DPN Rollback - File Scan Service** (`dpn-gha-file-scan-rollback.yaml`) for `dpn-file-scan-service` — [Part 4](#part-4--dpn-file-scanning-service-rollback) |
@@ -139,21 +139,22 @@ If you're rolling back the *whole platform* to a prior known-good state (e.g. af
 
 ### Strategy 1 — Redeploy a Previous Build via the Standard CD Workflow
 
-Go to **Actions → DPN CD - Data Pipelines → Run workflow** (`dpn-gha-data-pipelines-cd.yaml` in `dpn-data-pipelines`) — the same workflow used for every normal deployment, not a rollback-specific one.
+Go to **Actions → DPN CD - Self-Service Data Pipelines → Run workflow** (`dpn-gha-self-service-cd.yaml` in `dpn-data-pipelines`) — the same workflow used for every normal deployment, not a rollback-specific one.
 
 | Input | Purpose | Values |
 |-----------|---------|--------|
 | `environment` | Target environment | `dev`, `test` (default `dev`) |
 | `cluster` | Target DPN cluster | `dpn01`, `dpn02` |
 | `cloud` | Target cloud | `azure` (the default is `aws` — change it) |
-| `configType` | Producer or consumer | `producer`, `consumer` |
-| `processType` | Integration pathway | `file`, `topic` |
-| `productType` | Product type name; part of the release name | free text, default `default` |
-| `schemaType` | Schema type (part of the producer image name) | free text, default `default` |
-| `imageTag` | **Image Tag To Deploy** — the tag to roll back to | free text, **no default — must be supplied every run** |
-| `imageName` | Optional override of the computed image name | free text, default empty |
+| `imageTag` | Image tag for `dpn-self-service` — the tag to roll back to | free text, default `1.0.1` |
+| `selfServiceImagePath` | Image path for `dpn-self-service`, after `ghcr.io/energy-dsi/` | free text, default `dpn-self-service` |
+| `consumerImageTag` | Image tag for the consumer file and topic extractors — the tag to roll back to | free text, default `1.0.1` |
+| `fileExtractorImagePath` | Image path for the consumer file extractor | free text, default `dpn-consumer-file-extractor` |
+| `topicExtractorImagePath` | Image path for the consumer topic extractor | free text, default `dpn-consumer-topic-extractor` |
 
-To roll back: trigger this workflow exactly as you would for a normal deployment, but set `imageTag` to a previous, known-good tag instead of the latest one. There is no separate "rollback mode" — the workflow always runs `helm upgrade --install` against whatever `imageTag` you give it, whether that's the newest build or an older one.
+To roll back: trigger this workflow exactly as you would for a normal deployment, but set `imageTag` and `consumerImageTag` to a previous, known-good tag instead of the latest one. There is no separate "rollback mode" — the workflow always runs `helm upgrade --install` against whatever tags you give it, whether that's the newest build or an older one.
+
+Releases in `ns-dpn-01` that were deployed by **DPN CD - Data Pipelines** (`dpn-gha-data-pipelines-cd.yaml`, inputs `environment`, `cluster`, `cloud`, `configType`, `processType`, `productType`, `schemaType`, `imageTag`, optional `imageName`) are redeployed the same way, by re-running it with the same product inputs and an older `imageTag`.
 
 **Finding a previous tag:** check the GHCR package page for the image (`https://github.com/orgs/energy-dsi/packages`), or list the versions from the command line:
 
@@ -167,7 +168,7 @@ For the Self-Service releases in `ns-dpn-dp-01` (`dpn-self-service`, `dpn-consum
 
 | Input | Value |
 |-------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws` — change it) |
 | `release_name` | `dpn-self-service`, `dpn-consumer-file-extractor` or `dpn-consumer-topic-extractor` |
@@ -273,6 +274,8 @@ The manual equivalent is:
 ```bash
 helm rollback dpn-certificate-manager <rollbackRevision> -n <namespace>
 ```
+
+**Shared DPN instances (`02`..`N`).** To roll back only the additional instances, run **DPN Rollback - Certificate Manager (shared)** — `dpn-gha-shared-certificate-manager-rollback.yaml` — with `totalDpnCount` (includes the primary; minimum `2`), `component` (`certificate-manager` or `vault-https`, rolling back `dpn-certificate-manager-0N` / `vault-https-0N`) and optional `revisions` (for example `02=5,03=7`; blank or unlisted = previous stable revision). The primary release is never touched.
 
 **Neither strategy rolls back Vault's contents** — the certificate manager's deployment revision is independent of what's stored in Vault. If the problem is the *certificate bundle itself* rather than the certificate manager's code, see [Disaster Recovery Considerations](#disaster-recovery-considerations).
 

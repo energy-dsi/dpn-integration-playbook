@@ -68,11 +68,12 @@ Root-Repository
 
 > **GCP is not supported yet.** GCP support is planned for a future release.
 
-**Environment-specific value for the Self-Service Data Pipelines service.** Set it before you run `dpn-gha-self-service-cd.yaml`:
+**Environment-specific values for the Self-Service Data Pipelines service.** Set it before you run `dpn-gha-self-service-cd.yaml`:
 
 | Key | Where | Description | Example (placeholder) |
 |-----|-------|-------------|-----------------------|
 | `loadBalancer.loadBalancerIP` | `service/charts/values.yaml` | Static private IP for the internal LoadBalancer in front of the self-service UI. It must be an unused address in the AKS subnet | `<private-ip-in-aks-subnet>` |
+| `env.DPN_IMAGE_TAG` | `service/charts/values/azure/<environment>-<cluster>.yaml` | Image tag the self-service UI uses for the producer pods it creates. The workflow does not set it; the shipped value is `latest`. Set it to the DSI release version you deploy | `latest` |
 
 ---
 

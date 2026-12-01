@@ -44,7 +44,7 @@ Keycloak is deployed into `ns-dpn-01` over **standard one-way HTTPS** (`KC_HTTPS
 | 1 | **AKS cluster** with a user-assigned managed identity that can read the Key Vault | Needed for the Secrets Store CSI driver to pull the secrets in [Step2](#step2-configure-secrets). The chart's `SecretProviderClass` uses `useVMManagedIdentity: "true"` with `userAssignedIdentityID` set from `keyvault.clientID` |
 | 2 | **`dpn-tls` and `tls-auth-secret` Kubernetes secrets present in the namespace** | `dpn-tls` is an `Opaque` secret holding `ca.crt`/`keystore.jks`/`truststore.jks` (Java keystores, **not** a `kubernetes.io/tls` secret); `tls-auth-secret` holds the matching `KEYSTORE_PASSWORD`/`TRUSTSTORE_PASSWORD`. Both must be created before Keycloak is deployed. See [Step3: Configure TLS](#step3-configure-tls) |
 | 3 | **Three secrets populated in Azure Key Vault** | See [Step2: Configure Secrets](#step2-configure-secrets) |
-| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
+| 4 | **Container image available** | Stock upstream Keycloak/PostgreSQL pulled via GHCR (`ghcr.io/energy-dsi/keycloak`, `ghcr.io/energy-dsi/postgres`, i.e. your image registry path); repository pinned in the environment values file, tag defaulting to the chart's `values.yaml`. The CD workflow's optional `keycloakImageRepository`/`keycloakImageTag`/`postgresImageRepository`/`postgresImageTag` inputs override these per run |
 | 5 | **Config JSON and values file populated for the `<environment>-<cluster>` combination** | See [Step4: Environment Configuration](#step4-environment-configuration) |
 
 > **One-time setup:** create the target namespace ns-dpn-01 and ns-dpn-health-01 (`kubectl create namespace <namespace>`) and complete [GitHub Actions Configuration](00-common-dpn-configuration.md#step2-github-actions-configuration) before running the CD workflow — it does not create the namespace for you.
@@ -133,7 +133,7 @@ Keycloak now runs as a **StatefulSet** rather than a Deployment, so scaling past
 
 | Parameter | Purpose | Default |
 |-----------|---------|---------|
-| `hpa.enabled` | Turn on the `HorizontalPodAutoscaler` (chart default `false`; the provided Azure `test-dpn01`/`test-dpn02` values files set `true`) | `false` |
+| `hpa.enabled` | Turn on the `HorizontalPodAutoscaler` (chart default `false`; the provided Azure values files do not set it) | `false` |
 | `hpa.minReplicas` / `hpa.maxReplicas` | Scaling bounds | `1` / `3` |
 | `hpa.cpuUtilization` / `hpa.memoryUtilization` | Target average utilization (%) that triggers scaling | `80` / `80` |
 | `hpa.scaleStep` | Pods added/removed per scaling step | `1` |
@@ -167,10 +167,10 @@ The workflow loads `.github/config/azure/<environment>-<cluster>.json` into the 
 
 | Input | Default | Notes |
 |---|---|---|
-| `environment` | `test` | `dev` / `test` |
+| `environment` | `dev` | `dev` / `test` |
 | `cluster` | `dpn01` | `dpn01` / `dpn02` |
 | `cloud` | `aws` | `azure` / `aws` / `gcp` — select `azure` |
-| `keycloakImageRepository` | *(blank)* | Optional — path after `ghcr.io/energy-dsi/` (e.g. `keycloak`); blank uses the values file's `image.repository` |
+| `keycloakImageRepository` | *(blank)* | Optional — path after your image registry prefix (e.g. `keycloak`); blank uses the values file's `image.repository` |
 | `keycloakImageTag` | *(blank)* | Optional — blank uses the configured `image.tag` |
 | `postgresImageRepository` / `postgresImageTag` | *(blank)* | Same, for the bundled PostgreSQL image (`postgres.image.repository` / `postgres.image.tag`) |
 
@@ -182,7 +182,7 @@ After the Helm deploy, the workflow's "Configure Realm, Client, Roles and Audit 
 
 **UI redirect hosts use the script's internal-hostname defaults.** 
 
-The workflow does not look up any UI's LoadBalancer hostname/IP — it leaves every `KC_UI_HOST_*` variable at `configure-keycloak.sh`'s own defaults, which point at each UI's in-cluster Service DNS name (for example `KC_UI_HOST_PORTAL` defaults to `dpn-observability.ns-dpn-health-01.svc.cluster.local:8443`). Browsers must therefore be able to resolve `*.svc.cluster.local`, or you must override the relevant `KC_UI_HOST_*` variables on the `configure-keycloak.sh` step. The defaults also cover the Federator Gateway's Kafka UI (`KC_UI_HOST_KAFKA_UI_2`), its Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`, which authenticate directly against `dpn-service-client` with no `oauth2-proxy` sidecar) and the Self-Service UI (`KC_UI_HOST_DPN_PIPELINES_SELF_SERVICE`).
+The workflow does not look up any UI's LoadBalancer hostname/IP — it leaves every `KC_UI_HOST_*` variable at `configure-keycloak.sh`'s own defaults, which point at each UI's in-cluster Service DNS name (for example `KC_UI_HOST_PORTAL` defaults to `dpn-observability.ns-dpn-health-01.svc.cluster.local:8443`). Browsers must therefore be able to resolve `*.svc.cluster.local`, or you must override the relevant `KC_UI_HOST_*` variables on the `configure-keycloak.sh` step. The defaults also cover the Federator Gateway's Kafka UI (`KC_UI_HOST_KAFKA_UI_2`), its Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`/`KC_UI_HOST_FEDERATOR_CLIENT_3`, which authenticate directly against `dpn-service-client` with no `oauth2-proxy` sidecar) and the Self-Service UI (`KC_UI_HOST_DPN_PIPELINES_SELF_SERVICE`).
 >
 > **Branding.** The realm now sets a custom login theme (`KC_LOGIN_THEME`, default `dpn-portal`, packaged from `charts/keycloak/themes/dpn-portal` by `templates/theme-configmap.yaml`) and header markup (`KC_DISPLAY_NAME_HTML`). Override either as an environment variable on the `configure-keycloak.sh` step if you need different branding per environment.
 >

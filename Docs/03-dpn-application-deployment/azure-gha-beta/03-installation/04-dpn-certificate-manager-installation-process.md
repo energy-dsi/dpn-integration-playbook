@@ -97,7 +97,7 @@ Go to **Actions → DPN CD - Certificate Manager → Run workflow** in `dpn-fede
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` |
 | `imageTag` | The Certificate Manager image tag to deploy (required, no default) |
-| `imageRepository` | Optional — overrides `image.repository` for this run only (path after `ghcr.io/energy-dsi/`) — leave blank to use the environment's configured repository |
+| `imageRepository` | Optional — overrides `image.repository` for this run only (path after the config JSON `IMAGE_REGISTRY` (`ghcr.io/energy-dsi`) + `/`) — leave blank to use the environment's configured repository |
 
 On success the deployment stage ends with `DPN DEPLOYMENT COMPLETE`.
 

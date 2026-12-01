@@ -171,7 +171,7 @@ No pods matching the pattern below should remain:
 
 - `dpn-file-scan-service-*`
 
-Confirm the Service Bus subscription, Storage Account containers, and Microsoft Defender for Storage malware scanning configuration created for the File Scanning Service are also removed or disabled — neither `helm uninstall` nor the uninstall workflow cleans these up, since they were provisioned by `dpn-gha-file-scan-prerequisites-cd.yaml` or by hand (see [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-azure-resource-setup-service-busevent-griddefender-for-storage)), not by this Helm release.
+Confirm the Service Bus subscription, Storage Account containers (including the quarantine container), and Microsoft Defender for Storage malware scanning configuration created for the File Scanning Service are also removed or disabled — neither `helm uninstall` nor the uninstall workflow cleans these up, since they were provisioned by `dpn-gha-file-scan-prerequisites-cd.yaml` or by hand (see [Configure DPN File Scan Service, Step2](../02-configuration/08-configure-dpn-file-scan-service.md#step2-azure-resource-setup-service-busevent-griddefender-for-storage)), not by this Helm release.
 
 ---
 
@@ -182,7 +182,7 @@ This part removes the DPN Data Pipeline in its 2.1.0 single-container Self-Servi
 | What | Where | Deployed by | Removed by |
 |------|-------|-------------|------------|
 | Producer data products (`dpn-producer-<pathway>-<product_type>` Deployment + HPA, plus their storage containers and Kafka topics) | `ns-dpn-dp-01` | Self-Service UI, at runtime (not Helm releases) | **Delete** in the Self-Service UI — [Step 1](#step-1--delete-data-products-from-the-self-service-ui) |
-| Helm releases `dpn-self-service`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor` | `ns-dpn-dp-01` | Azure DevOps pipeline `dpn-self-service-cd.yaml` in `dpn-data-pipelines` (the GitHub Actions `dpn-gha-self-service-cd.yaml` has no Azure values files for this chart) | `dpn-gha-self-service-uninstall.yaml` (`cloud: azure`), `dpn-self-service-uninstall-cd.yaml` (ADO) or `helm uninstall` — [Step 2](#step-2--uninstall-the-self-service-ui-and-consumer-releases) |
+| Helm releases `dpn-self-service`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor` | `ns-dpn-dp-01` | `dpn-gha-self-service-cd.yaml` (`cloud: azure`) in `dpn-data-pipelines`, or the Azure DevOps pipeline `dpn-self-service-cd.yaml` | `dpn-gha-self-service-uninstall.yaml` (`cloud: azure`), `dpn-self-service-uninstall-cd.yaml` (ADO) or `helm uninstall` — [Step 2](#step-2--uninstall-the-self-service-ui-and-consumer-releases) |
 | Consumer and legacy pre-2.1.0 producer releases (`dpn-consumer-*`, `dpn-producer-*`) | `ns-dpn-01` | `dpn-gha-data-pipelines-cd.yaml` (`dpn-data-pipelines`) | `helm uninstall`, or `dpn-gha-data-pipelines-uninstall.yaml` for releases named `producer*`/`consumer*` — [Step 3](#step-3--remove-releases-deployed-by-dpn-gha-data-pipelines-cdyaml) |
 
 ---
@@ -207,7 +207,7 @@ Producer data products are plain Kubernetes Deployments created by the Self-Serv
 
 ### Step 2 — Uninstall the Self-Service UI and Consumer Releases
 
-On Azure the Self-Service UI is deployed by the Azure DevOps pipeline `dpn-self-service-cd.yaml` (see [Overview of the installation guide](../03-installation/07-dpn-data-pipeline-installation-process.md#overview)), as three Helm releases in `ns-dpn-dp-01`:
+On Azure the Self-Service UI is deployed by the `dpn-gha-self-service-cd.yaml` workflow in `dpn-data-pipelines` with `cloud: azure` (see [Execute Data Pipeline CD Workflow](../03-installation/07-dpn-data-pipeline-installation-process.md#step-02b-execute-data-pipeline-cd-workflow)), or by the Azure DevOps pipeline `dpn-self-service-cd.yaml`, as three Helm releases in `ns-dpn-dp-01`:
 
 - `dpn-self-service`
 - `dpn-consumer-file-extractor`
@@ -217,13 +217,13 @@ On Azure the Self-Service UI is deployed by the Azure DevOps pipeline `dpn-self-
 
 | Input | Value |
 |-------|-------|
-| `environment` | `dev` / `test` (default `test`) |
+| `environment` | `dev` / `test` (default `dev`) |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` (the default is `aws` — change it) |
 | `release_name` | `dpn-self-service`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor`, or `all` (the UI, then both consumers) |
 | `confirm` | The `release_name` value, retyped exactly |
 
-The workflow waits for approval on the GitHub Environment `<environment>-<cluster>`, previews `helm list`/`helm status` (and warns if UI-created producer Deployments still exist — it does not remove them), then runs `helm uninstall <release> -n ns-dpn-dp-01 --wait --timeout 10m` for each target and lists what remains in the namespace.
+The workflow waits for approval on the GitHub Environment `<environment>-<cluster>`, stops early if the config JSON still contains `TODO` placeholder values, previews `helm list`/`helm status` (and warns if UI-created producer Deployments still exist — it does not remove them), then runs `helm uninstall <release> -n ns-dpn-dp-01 --wait --timeout 10m` for each target and lists what remains in the namespace.
 
 **Option B — Azure DevOps pipeline.** Run `dpn-self-service-uninstall-cd.yaml` (`.pipelines/azure-pipelines/cd-pipelines/` in `dpn-data-pipelines`) once per release, as described in the [azure-ado-beta uninstall guide](../../azure-ado-beta/05-uninstall/05-uninstall-decommissioning.md#part-2--uninstall-dpn-data-pipeline). It runs `helm uninstall <release_name> -n ns-dpn-dp-01 --wait --timeout 10m` after an environment approval.
 
@@ -340,6 +340,8 @@ helm uninstall vault -n <namespace>        # only if dpn-gha-vault-cd.yaml was u
 
 This removes the Certificate Manager deployment, the Vault deployment, and their associated Kubernetes services. The workflow's checklist says Vault's data PersistentVolumeClaim is not deleted by `helm uninstall`; in the `vault-https` chart, however, that PVC (`dpn-vault-https-data`) is a Helm-templated resource, so check `kubectl get pvc -n <namespace>` afterwards (the workflow lists PVCs at the end) and delete it if it is still present and a full wipe is intended (see [Remove Secrets and Certificates](#remove-secrets-and-certificates)). Any secrets or PKI data held in Vault that have not been backed up are lost once `vault-https` is removed.
 
+**Shared DPN instances (`02`..`N`).** `dpn-gha-shared-certificate-manager-uninstall.yaml` removes `dpn-certificate-manager-0N` and/or `vault-https-0N` for instances `02`..`N` only (`component`: `certificate-manager`, `vault-https` or `both`; `totalDpnCount` includes the primary; `confirm` must be exactly `uninstall`). Uninstalling `vault-https-0N` deletes its data PVC `dpn-vault-https-0N-data`. The primary release is never touched.
+
 ---
 
 ### Step 2 — Verify Certificate Manager Removal
@@ -446,14 +448,14 @@ This part removes the Health Monitoring Service stack deployed in `ns-dpn-health
 helm uninstall dpn-oauth2-proxy-portal -n ns-dpn-health-01
 helm uninstall dpn-oauth2-proxy-perses -n ns-dpn-health-01
 helm uninstall dpn-oauth2-proxy-jaeger -n ns-dpn-health-01
-helm uninstall dpn-oauth2-proxy-osd -n ns-dpn-health-01
 helm uninstall dpn-portal -n ns-dpn-health-01
-helm uninstall dpn-redis-ui-health -n ns-dpn-health-01
 helm uninstall dpn-otel-collector-health -n ns-dpn-health-01
+helm uninstall dpn-oauth2-proxy-osd -n ns-dpn-health-01
+helm uninstall dpn-redis-ui-health -n ns-dpn-health-01
 helm uninstall dpn-perses -n ns-dpn-health-01
+helm uninstall dpn-thanos -n ns-dpn-health-01
 helm uninstall dpn-jaeger -n ns-dpn-health-01
 helm uninstall dpn-data-prepper -n ns-dpn-health-01
-helm uninstall dpn-thanos -n ns-dpn-health-01
 helm uninstall dpn-prometheus -n ns-dpn-health-01
 helm uninstall dpn-opensearch -n ns-dpn-health-01
 helm uninstall dpn-kafka-stack -n ns-dpn-health-01

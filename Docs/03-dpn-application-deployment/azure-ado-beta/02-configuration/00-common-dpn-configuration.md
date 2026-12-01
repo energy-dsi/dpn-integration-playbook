@@ -251,11 +251,15 @@ The following firewall rules must be applied by the organisation before installi
 |-------------------|-------------|---------------|-----------------------------|------------------|--------------------|----------|---------|--------------|
 | Node pool agent VM IP | Node Pool VM VNET | Node Pool VM subnet | `packages.confluent.io/*` | N/A | N/A | TLS | 443 | Outbound |
 | Node pool agent VM IP | Node Pool VM VNET | Node Pool VM subnet | `registry-1.docker.io/*`<br>`auth.docker.io/*`<br>`production.cloudflare.docker.com`<br>`index.docker.io/*` | N/A | N/A | TLS | 443 | Outbound |
+| Node pool agent VM IP | Node Pool VM VNET | Node Pool VM subnet | `ghcr.io/energy-dsi/*`<br>`github.com/energy-dsi/*` (the DPN container images are pulled from `ghcr.io/energy-dsi`; scoped to `/energy-dsi/*`) | N/A | N/A | TLS | 443 | Outbound |
 | DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | `auth-mtls.dsm01.dsi(xxx).neso.energy` | N/A | N/A | TLS | 443 | Outbound |
 | DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | `management.dsm01.dsi(xxx).neso.energy` | N/A | N/A | TLS | 443 | Outbound |
+| DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | `dsm01.dsi(xxx).neso.energy`<br>`auth.dsm01.dsi(xxx).neso.energy` | N/A | N/A | TLS | 443 | Outbound |
+| DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | `producer.dpn01.dsi(xxx).neso.energy`<br>`producer-rest01.dpn01.dsi(xxx).neso.energy` | N/A | N/A | TLS | 443 | Outbound |
+| DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | `signin.neso.energy` (NESO CIAM, external user authentication) | N/A | N/A | TLS | 443 | Outbound |
 | DPN Kubernetes subnet IP range | DPN Kubernetes VNET | DPN Kubernetes subnet | Organisation-specific URL for DPN-to-DPN data sharing, i.e. `producer.dpn01.dsipreprod1.neso.energy` | N/A | N/A | TLS | 443 | Bi-directional |
 
-> **Note:** The organisation-specific URL in the final row defines the target organisation with which data sharing will occur. These firewall rules must be opened from both organisations' network perspectives. The `dsi(xxx)` notation refers to the `pdev` environments.
+> **Note:** The organisation-specific URL in the final row defines the target organisation with which data sharing will occur. These firewall rules must be opened from both organisations' network perspectives. The `dsi(xxx)` notation refers to the environment domains: `dsipreprod1` (Pre Production-Dev, pdev), `dsipreprod2` (Pre Production-test, ptest) and `dsipreprod3` (Pre Production-uat, puat). `ghcr.io` and `github.com` are scoped to `/energy-dsi/*`; a domain-level allow-list cannot enforce that scope.
 
 > **Note:** DPN uses HTTP/2 traffic over gRPC on port **443** for GRPC federator. HTTP/2 traffic requires TCP passthrough to a Layer 4 load balancer; Layer 7 load balancing may not be supported for this traffic for most of the layer 7 load balancers. The REST based federator uses HTTP/1.1 and can be used with layer 7 load balancer.DSI uses layer 4 for both REST and GRPC based federators
 

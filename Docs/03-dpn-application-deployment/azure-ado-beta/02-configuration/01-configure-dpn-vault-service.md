@@ -153,6 +153,7 @@ Root-Repository
 |-----------|---------|-----------------------|
 | `image.repository` | Complete URL of the Vault image | `<DSI public image repository>/hashicorp/vault` |
 | `image.tag` | Vault image tag (also overridable at runtime) | `1.16` |
+| `imagePullSecret` | Name of the image pull secret the pod uses (chart default `ghcr-pull-secret`); `imagePullSecrets` (list), if set, takes precedence | `ghcr-pull-secret` |
 | `namespace` | Kubernetes namespace | `ns-dpn-01` |
 | `seal.azureKeyVault.tenantId` | Tenant ID of the auto-unseal Key Vault | `<tenant-id>` |
 | `seal.azureKeyVault.clientId` | Managed-identity client ID used for auto-unseal | `<managed-identity-client-id>` |

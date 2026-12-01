@@ -46,7 +46,9 @@ The workflow, its config and the Keycloak Helm chart all live in `dpn-authentica
 dpn-authentication-service/
 ├── .github/
 │   ├── workflows/
-│   │   └── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-cd.yaml
+│   │   ├── dpn-gha-keycloak-rollback.yaml
+│   │   └── dpn-gha-keycloak-uninstall.yaml
 │   ├── actions/
 │   │   └── cloud-login/action.yml
 │   └── config/
@@ -82,7 +84,7 @@ In summary the following must be in place:
 
 ### Step2a. Configure GHCR Image Access
 
-All custom and third-party images are pulled from `ghcr.io/energy-dsi`. Even though the `energy-dsi` GHCR packages are **public**, GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
+All custom and third-party images are pulled from the registry set as `IMAGE_REGISTRY` in your environment config file (`ghcr.io/energy-dsi`). If that registry is GHCR, note that GitHub Container Registry still requires authentication (a GitHub username and Personal Access Token) to pull images reliably.
 
 Create a GitHub Personal Access Token with `read:packages` scope, then create a Kubernetes secret from it:
 
@@ -103,7 +105,7 @@ Go to **Actions → DPN CD - Keycloak → Run workflow**, and supply:
 | `environment` | `dev` / `test` |
 | `cluster` | `dpn01` / `dpn02` |
 | `cloud` | `azure` |
-| `keycloakImageRepository` | Optional — path after `ghcr.io/energy-dsi/`; blank uses the environment values file's configured repository |
+| `keycloakImageRepository` | Optional — path after your image registry prefix; blank uses the environment values file's configured repository |
 | `keycloakImageTag` | Optional — blank uses the environment values file's configured tag |
 | `postgresImageRepository` / `postgresImageTag` | Same, for the bundled PostgreSQL image |
 
@@ -157,7 +159,7 @@ The Deploy job runs `charts/keycloak/scripts/configure-keycloak.sh` automaticall
 
 Two things to confirm after every deploy:
 
-- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the two Federator Gateway Job Runner dashboards (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`).
+- The redirect URIs/web origins on `dpn-service-client` cover every UI that needs to authenticate in this environment, including the Federator Gateway Job Runner dashboards (primary and shared instances 2 and 3) (`KC_UI_HOST_FEDERATOR_CLIENT_1`/`KC_UI_HOST_FEDERATOR_CLIENT_2`/`KC_UI_HOST_FEDERATOR_CLIENT_3`).
 - `KC-SERVICE-CLIENT-SECRET` in this environment's Key Vault matches the secret value already configured on the consuming services' side — this is a manual, hand-kept-in-sync value, not sourced from a shared location.
 
 **Login theme.** The realm's login screen uses a custom theme, not stock Keycloak. The theme files live under `charts/keycloak/themes/dpn-portal/login/` (`theme.properties` and a CSS resource), get packaged into a ConfigMap by `templates/theme-configmap.yaml`, and are mounted into the Keycloak pod at `/opt/keycloak/themes/dpn-portal`. `configure-keycloak.sh` applies it to the realm via two more `KC_*` environment variables — same pattern as `KC_UI_HOST_*` above, each with a hardcoded script default and no per-environment override in the CD workflow today:
