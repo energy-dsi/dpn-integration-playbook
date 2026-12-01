@@ -31,7 +31,7 @@ Aligns the AWS (GitHub Actions), Azure (GitHub Actions) and Azure (Azure DevOps)
 - File Scan: quarantine bucket (AWS) and quarantine container (Azure) for malicious files.
 - Vault and Certificate Manager: `extraVaultSans` input, `imagePullSecret` value and the `IMAGE_REGISTRY` config key.
 - Shared DPN workflows (`dpn-gha-shared-*`) noted in the Vault, Certificate Manager and Federator Gateway guides, and in rollback and uninstall.
-- Authentication Service: `KC_UI_HOST_FEDERATOR_CLIENT_3`, plus the rollback and uninstall workflows in the file tree.
+- Authentication Service: `KC_UI_HOST_FEDERATOR_CLIENT_3`.
 
 ### Changed
 
@@ -41,13 +41,10 @@ Aligns the AWS (GitHub Actions), Azure (GitHub Actions) and Azure (Azure DevOps)
 - Data Pipelines: a single `dpn-gha-self-service-cd.yaml` workflow now serves all clouds.
 - Health Monitoring: Thanos secret created from `charts/thanos/objstore-aws.yaml`; OTel Collector uses one remote-write exporter per Prometheus replica; uninstall `componentType` options updated.
 - Firewall rules: added `dsm01`, `auth`, `producer` and `producer-rest01` hosts, `signin.neso.energy` (NESO CIAM), and `ghcr.io` / `github.com` scoped to `/energy-dsi/*`.
-- Review Notes on every deployment page updated with a Dec-2026 row that increments the previous patch version.
 
 ### Fixed
 
-- Azure DevOps Keycloak rollback documented (a rollback pipeline exists).
-- `mtls.enabled` default for the REST Federator Gateway corrected to `false`; removed a dead Step 3d link.
-- Stale step anchors and workflow display names in the Vault and Certificate Manager guides.
+- None
 
 ### Dependencies
 
