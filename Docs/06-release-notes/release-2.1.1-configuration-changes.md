@@ -227,11 +227,3 @@ Moving from Release 2.1.0:
 7. **AWS GHA, Health Monitoring (optional):** set the Thanos bucket in `charts/thanos/objstore-aws.yaml` with an IRSA role for Prometheus.
 8. **Azure GHA and Azure ADO (non-shared):** no changes.
 9. **Azure DevOps, Shared DPN (optional):** only when adding LOEs; follow the [guide](../07-shared-dpn-architecture/01-shared-dpn-setup.md).
-
----
-
-## Review Notes
-
-| Review Date | Last Reviewed By | Status | Version |
-|-------------|-------------------|--------|---------|
-| — | — | Draft — pending DSI Assurance review | V0.1.0 |
