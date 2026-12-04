@@ -27,8 +27,11 @@ See [Configure DPN Vault Service](../03-dpn-application-deployment/aws-gha-beta/
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `extraVaultSans`<br>`IMAGE_REGISTRY`<br>`imagePullSecret` | `extraVaultSans` (AWS, input of `dpn-gha-tls-cd.yaml`): optional comma-separated DNS SANs for `bootstrap.csr` only, default empty<br>`IMAGE_REGISTRY` (AWS, Azure GHA, config JSON): `ghcr.io/energy-dsi`<br>`imagePullSecret` (all three, Helm value): default `ghcr-pull-secret`; `imagePullSecrets` takes precedence |
-| Modified | `dpn-gha-tls-cd.yml` → `dpn-gha-tls-cd.yaml`<br>`VAULT_KEY` → `BOOTSTRAP_KEY`<br>`vaultImageRepository` | TLS workflow reverts to `.yaml` (AWS); display name is now **DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1**<br>Bundle-load secret holds `bootstrap.key` (Azure GHA; AWS already renamed in 2.1.1)<br>Path after `IMAGE_REGISTRY` + `/` (AWS, Azure GHA) |
+| Added | `extraVaultSans` | AWS, input of `dpn-gha-tls-cd.yaml`: optional comma-separated DNS SANs for `bootstrap.csr` only, default empty |
+| Added | `IMAGE_REGISTRY`<br>`imagePullSecret` | `ghcr.io/energy-dsi` (AWS, Azure GHA, config JSON)<br>Default `ghcr-pull-secret`; `imagePullSecrets` takes precedence (all three, Helm value) |
+| Modified | `dpn-gha-tls-cd.yml` → `dpn-gha-tls-cd.yaml` | TLS workflow reverts to `.yaml` (AWS); display name is now **DPN CD - Prerequisite Pipeline (Azure/AWS Universal TLS) #1** |
+| Modified | `VAULT_KEY` → `BOOTSTRAP_KEY` | Bundle-load secret holds `bootstrap.key` (Azure GHA; AWS already renamed in 2.1.1) |
+| Modified | `vaultImageRepository` | Path after `IMAGE_REGISTRY` + `/` (AWS, Azure GHA) |
 
 ---
 
@@ -38,8 +41,11 @@ See [Configure DPN Authentication Service](../03-dpn-application-deployment/aws-
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `KC_UI_HOST_FEDERATOR_CLIENT_3`<br>`dpn-gha-keycloak-rollback.yaml`, `dpn-gha-keycloak-uninstall.yaml`<br>`dpn-keycloak-rollback-cd.yaml` | `dpn-service-client` redirect URIs and web origins cover Job Runner dashboards `_1`, `_2`, `_3` (AWS, Azure GHA)<br>AWS, Azure GHA; rollback inputs `environment`, `cluster`, `cloud`, `targetRevision` (`0` = previous stable), `confirm: dpn-keycloak`<br>Azure ADO; inputs `ServiceConnection`, `environment`, `dpnCluster`, `revision` (`0` = previous stable, default) |
-| Modified | `keycloakImageRepository`<br>`environment` default<br>AWS values files | Path after `IMAGE_REGISTRY` (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA)<br>Shipped: `dev-dpn01` only; add `<environment>-<cluster>` files for your own environments (AWS) |
+| Added | `KC_UI_HOST_FEDERATOR_CLIENT_3` | `dpn-service-client` redirect URIs and web origins cover Job Runner dashboards `_1`, `_2`, `_3` (AWS, Azure GHA) |
+| Added | `dpn-gha-keycloak-rollback.yaml`, `dpn-gha-keycloak-uninstall.yaml` | AWS, Azure GHA; rollback inputs `environment`, `cluster`, `cloud`, `targetRevision` (`0` = previous stable), `confirm: dpn-keycloak` |
+| Added | `dpn-keycloak-rollback-cd.yaml` | Azure ADO; inputs `ServiceConnection`, `environment`, `dpnCluster`, `revision` (`0` = previous stable, default) |
+| Modified | `keycloakImageRepository`<br>`environment` default | Path after `IMAGE_REGISTRY` (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
+| Modified | AWS values files | Shipped: `dev-dpn01` only; add `<environment>-<cluster>` files for your own environments (AWS) |
 
 ---
 
@@ -49,8 +55,11 @@ See [Configure DPN Health Monitoring Service](../03-dpn-application-deployment/a
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `provisioning.datasourceUrl` (`charts/perses/values.yaml`)<br>Required-secrets pre-check | Default `http://dpn-prometheus-health-ui:9081`; Perses provisioned with **DPN Data Pipeline Metrics** dashboard and `prometheus` datasource (all three)<br>`dpn-gha-validate-required-secrets-cd.yaml` (Azure GHA): Key Vault `KC-SERVICE-CLIENT-SECRET`, `KC-OPENSEARCH-ADMIN-PASSWORD`, `KC-OPENSEARCH-KIBANASERVER-PASSWORD`, `KC-OPENSEARCH-DATAWRITER-PASSWORD` and `tls-auth-secret` in `ns-dpn-health-01` must exist |
-| Modified | OTel Collector `prometheusremotewrite` exporters<br>`dpn-gha-uninstall-health-monitoring.yaml` `componentType`<br>`ghcr-pull-secret-new` → `ghcr-pull-secret`<br>`environment` default | One exporter per Prometheus replica, straight to pod `:9090`: `prometheusRemoteWrite.replicas` (default `2`), keep equal to `prometheusSpec.replicas` (AWS, Azure GHA)<br>`oauth2-proxy` replaced by `oauth2-portal`, `oauth2-perses`, `oauth2-jaeger`, `oauth2-osd` (AWS, Azure GHA)<br>Recreate in `ns-dpn-health-01` (Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
+| Added | `provisioning.datasourceUrl` (`charts/perses/values.yaml`) | Default `http://dpn-prometheus-health-ui:9081`; Perses provisioned with **DPN Data Pipeline Metrics** dashboard and `prometheus` datasource (all three) |
+| Added | Required-secrets pre-check | `dpn-gha-validate-required-secrets-cd.yaml` (Azure GHA): Key Vault `KC-SERVICE-CLIENT-SECRET`, `KC-OPENSEARCH-ADMIN-PASSWORD`, `KC-OPENSEARCH-KIBANASERVER-PASSWORD`, `KC-OPENSEARCH-DATAWRITER-PASSWORD` and `tls-auth-secret` in `ns-dpn-health-01` must exist |
+| Modified | OTel Collector `prometheusremotewrite` exporters | One exporter per Prometheus replica, straight to pod `:9090`: `prometheusRemoteWrite.replicas` (default `2`), keep equal to `prometheusSpec.replicas` (AWS, Azure GHA) |
+| Modified | `dpn-gha-uninstall-health-monitoring.yaml` `componentType` | `oauth2-proxy` replaced by `oauth2-portal`, `oauth2-perses`, `oauth2-jaeger`, `oauth2-osd` (AWS, Azure GHA) |
+| Modified | `ghcr-pull-secret-new` → `ghcr-pull-secret`<br>`environment` default | Recreate in `ns-dpn-health-01` (Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
 
 ---
 
@@ -60,7 +69,8 @@ See [Configure DPN Certificate Manager](../03-dpn-application-deployment/aws-gha
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `imagePullSecret`<br>`IMAGE_REGISTRY`<br>`secrets.vaultAppRoleSecretId`, `secrets.vaultToken`<br>`vault.appRole.role`, `vault.appRole.mountPath` | Default `ghcr-pull-secret`; `imagePullSecrets` (default `[]`) takes precedence (all three)<br>Config JSON key; `imageRepository` is the path after it (AWS, Azure GHA)<br>Direct values-file option with `keyvault.enabled: false` and empty `existingSecret.name` (Azure GHA)<br>Defaults `certificate-manager` and `approle` (Azure GHA) |
+| Added | `imagePullSecret`<br>`IMAGE_REGISTRY` | Default `ghcr-pull-secret`; `imagePullSecrets` (default `[]`) takes precedence (all three)<br>Config JSON key; `imageRepository` is the path after it (AWS, Azure GHA) |
+| Added | `secrets.vaultAppRoleSecretId`, `secrets.vaultToken`<br>`vault.appRole.role`, `vault.appRole.mountPath` | Direct values-file option with `keyvault.enabled: false` and empty `existingSecret.name` (Azure GHA)<br>Defaults `certificate-manager` and `approle` (Azure GHA) |
 | Modified | `dpn-gha-tls-cd.yml` → `dpn-gha-tls-cd.yaml` | Workflow file name (AWS) |
 
 ---
@@ -71,8 +81,11 @@ See [Configure DPN Federator Gateway](../03-dpn-application-deployment/aws-gha-b
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `federatorServer.idp.assertionLifetimeSeconds`, `federatorClient.idp.assertionLifetimeSeconds`<br>`logLevel`<br>`kafkaSrc.env.KAFKA_LOG_RETENTION_HOURS`, `kafkaTarget.env.KAFKA_LOG_RETENTION_HOURS` | Optional, template default `300` seconds<br>Chart default `INFO`, injected as `LOG_LEVEL`<br>Default `"4320"` (180 days) replaces `KAFKA_LOG_RETENTION_MS: "-1"` (retain forever); set a larger value to keep old behaviour |
-| Modified | `kafkaUI.tls.enabled`<br>`serverImageRepository`, `clientImageRepository`<br>`environment` default | `true` in checked-in values files (chart default `false`); Kafka UI at `https://<kafka-ui load balancer ip>:8086`<br>Path after `IMAGE_REGISTRY` (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
+| Added | `federatorServer.idp.assertionLifetimeSeconds`, `federatorClient.idp.assertionLifetimeSeconds` | Optional, template default `300` seconds |
+| Added | `logLevel` | Chart default `INFO`, injected as `LOG_LEVEL` |
+| Added | `kafkaSrc.env.KAFKA_LOG_RETENTION_HOURS`, `kafkaTarget.env.KAFKA_LOG_RETENTION_HOURS` | Default `"4320"` (180 days) replaces `KAFKA_LOG_RETENTION_MS: "-1"` (retain forever); set a larger value to keep old behaviour |
+| Modified | `kafkaUI.tls.enabled` | `true` in checked-in values files (chart default `false`); Kafka UI at `https://<kafka-ui load balancer ip>:8086` |
+| Modified | `serverImageRepository`, `clientImageRepository`<br>`environment` default | Path after `IMAGE_REGISTRY` (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
 | Removed | nginx proxy credentials for Kafka UI | Azure ADO; sign in through Keycloak OIDC (`kafkaUI.oidcRbac.enabled: true`) |
 
 ---
@@ -83,8 +96,11 @@ See [Configure DPN REST Federator Gateway](../03-dpn-application-deployment/aws-
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `dpn-gha-rest-federator-role-id-creation.yaml`<br>`dpn-gha-demo-runner-cd.yaml` | Restored (removed in 2.1.1) (AWS): run before first `dpn-gha-rest-federator-cd.yaml`; inputs `environment`, `cluster`, `cloud` (default `dev` / `dpn01` / `aws`); creates AppRole `rest-federator` and stores `VAULT_APPROLE_ROLE_ID` / `VAULT_APPROLE_SECRET_ID` under `dpn/<environment>-<cluster>/rest-federator/`; needs `storeRootTokenInSecretsBackend: true` on the Vault deploy<br>Azure GHA: inputs `environment`, `cluster`, `cloud: azure`, `imageTag` (required), `serverImageRepository`, `clientImageRepository`, `deployServer`, `runClient`, `mpan`, `postcode`, `assetId`, `fspId`, `retryMaxAttempts` |
-| Modified | `restFederatorServer.mtls.enabled`<br>Role ID workflow display name<br>`imageRepository`<br>`environment` default | Documented default `false`; set `true` to require client certificates (Azure ADO, Azure GHA)<br>**DPN CD - REST Federator Role ID Creation (Vault AppRole Setup)** (Azure GHA)<br>Path after container registry (`IMAGE_REGISTRY` on AWS) (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
+| Added | `dpn-gha-rest-federator-role-id-creation.yaml` | Restored (removed in 2.1.1) (AWS): run before first `dpn-gha-rest-federator-cd.yaml`; inputs `environment`, `cluster`, `cloud` (default `dev` / `dpn01` / `aws`); creates AppRole `rest-federator` and stores `VAULT_APPROLE_ROLE_ID` / `VAULT_APPROLE_SECRET_ID` under `dpn/<environment>-<cluster>/rest-federator/`; needs `storeRootTokenInSecretsBackend: true` on the Vault deploy |
+| Added | `dpn-gha-demo-runner-cd.yaml` | Azure GHA: inputs `environment`, `cluster`, `cloud: azure`, `imageTag` (required), `serverImageRepository`, `clientImageRepository`, `deployServer`, `runClient`, `mpan`, `postcode`, `assetId`, `fspId`, `retryMaxAttempts` |
+| Modified | `restFederatorServer.mtls.enabled` | Documented default `false`; set `true` to require client certificates (Azure ADO, Azure GHA) |
+| Modified | Role ID workflow display name | **DPN CD - REST Federator Role ID Creation (Vault AppRole Setup)** (Azure GHA) |
+| Modified | `imageRepository`<br>`environment` default | Path after container registry (`IMAGE_REGISTRY` on AWS) (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
 
 ---
 
@@ -94,8 +110,12 @@ See [Configure DPN Data Pipelines](../03-dpn-application-deployment/aws-gha-beta
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `selfServiceImagePath`, `consumerImageTag`, `fileExtractorImagePath`, `topicExtractorImagePath`<br>`oauth2Proxy.keycloak.publicUrl`, `oauth2Proxy.keycloak.internalUrl`<br>Pre-deploy checks | Inputs of `dpn-gha-self-service-cd.yaml` and `dpn-gha-self-service-rollback.yaml` (AWS, Azure GHA): defaults `dpn-self-service`, `1.0.1`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor`<br>`service/charts/values/aws/<environment>-<cluster>.yaml` (AWS): browser and in-cluster Keycloak URLs; shipped `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443`, set to your Keycloak address<br>Run stops if config JSON contains `TODO` values or `dpn-keycloak-secrets` (`KC_SERVICE_CLIENT_SECRET`) is missing in `ns-dpn-dp-01` (AWS, Azure GHA) |
-| Modified | `imageTag`<br>`env.DPN_IMAGE_REGISTRY`, `env.DPN_IMAGE_TAG`<br>`IMAGE_REGISTRY`<br>Azure GHA Self-Service values file<br>`dpn-gha-self-service-cd.yaml` on Azure<br>Secrets copied into `ns-dpn-dp-01` | Self-Service release only (default `1.0.1`); no longer passed to UI (AWS, Azure GHA)<br>Set only in `service/charts/values/<cloud>/<environment>-<cluster>.yaml` (shipped tag `latest`); set it to the release you deploy (AWS, Azure GHA)<br>AWS: now a key in `.github/config/aws/<environment>-<cluster>.json` (was `env:` of `dpn-gha-data-pipelines-cd.yaml`); Azure GHA: shipped config JSONs already set `ghcr.io/energy-dsi`<br>`service/charts/values/azure/<environment>-<cluster>.yaml` ships only `env.DPN_IMAGE_TAG: latest`; add `imageRegistry`, `imagePullSecretName`, `env.DPN_IMAGE_REGISTRY`, `env.DPN_IMAGE_PULL_SECRET` (Azure GHA)<br>Azure GHA now supported (`cloud: azure`)<br>Only `dpn-keycloak-secrets`, `producer-file-dp-secret`, `consumer-file-dp-secret`; `dpn-tls` and `tls-auth-secret` only if missing; `ghcr-pull-secret` created directly in `ns-dpn-dp-01` (Azure GHA) |
+| Added | `selfServiceImagePath`, `consumerImageTag`, `fileExtractorImagePath`, `topicExtractorImagePath` | Inputs of `dpn-gha-self-service-cd.yaml` and `dpn-gha-self-service-rollback.yaml` (AWS, Azure GHA): defaults `dpn-self-service`, `1.0.1`, `dpn-consumer-file-extractor`, `dpn-consumer-topic-extractor` |
+| Added | `oauth2Proxy.keycloak.publicUrl`, `oauth2Proxy.keycloak.internalUrl` | `service/charts/values/aws/<environment>-<cluster>.yaml` (AWS): browser and in-cluster Keycloak URLs; shipped `https://dpn-keycloak.ns-dpn-01.svc.cluster.local:8443`, set to your Keycloak address |
+| Added | Pre-deploy checks | Run stops if config JSON contains `TODO` values or `dpn-keycloak-secrets` (`KC_SERVICE_CLIENT_SECRET`) is missing in `ns-dpn-dp-01` (AWS, Azure GHA) |
+| Modified | `imageTag`<br>`env.DPN_IMAGE_REGISTRY`, `env.DPN_IMAGE_TAG` | Self-Service release only (default `1.0.1`); no longer passed to UI (AWS, Azure GHA)<br>Set only in `service/charts/values/<cloud>/<environment>-<cluster>.yaml` (shipped tag `latest`); set it to the release you deploy (AWS, Azure GHA) |
+| Modified | `IMAGE_REGISTRY`<br>Azure GHA Self-Service values file | AWS: now a key in `.github/config/aws/<environment>-<cluster>.json` (was `env:` of `dpn-gha-data-pipelines-cd.yaml`); Azure GHA: shipped config JSONs already set `ghcr.io/energy-dsi`<br>`service/charts/values/azure/<environment>-<cluster>.yaml` ships only `env.DPN_IMAGE_TAG: latest`; add `imageRegistry`, `imagePullSecretName`, `env.DPN_IMAGE_REGISTRY`, `env.DPN_IMAGE_PULL_SECRET` (Azure GHA) |
+| Modified | `dpn-gha-self-service-cd.yaml` on Azure<br>Secrets copied into `ns-dpn-dp-01` | Azure GHA now supported (`cloud: azure`)<br>Only `dpn-keycloak-secrets`, `producer-file-dp-secret`, `consumer-file-dp-secret`; `dpn-tls` and `tls-auth-secret` only if missing; `ghcr-pull-secret` created directly in `ns-dpn-dp-01` (Azure GHA) |
 
 ---
 
@@ -105,8 +125,11 @@ See [Configure DPN File Scan Service](../03-dpn-application-deployment/aws-gha-b
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | `env.quarantineBucket`; IAM `s3:PutObject` on `<quarantine-bucket>/*`<br>`env.quarantineStorageAccount`, `env.quarantineContainer`<br>`IMAGE_REGISTRY`<br>`keyvault.otelOauthClientSecretName`, `KC-SERVICE-CLIENT-SECRET`, `UNIVERSAL-DPN-CERT-PASSWORD` | AWS: chart default `""` (e.g. `dpn-dev-01-dp-consumer-quarantine`), passed as `S3_BUCKET_QUARANTINE`; create the bucket yourself and add the IAM statement to the IRSA role<br>Azure GHA, Azure ADO: e.g. `dp-consumer-quarantine`; provision before deploy<br>Config JSON key (Azure GHA)<br>Azure GHA, Azure ADO: list `KC-SERVICE-CLIENT-SECRET` in `keyvault.objects`, alongside `UNIVERSAL-DPN-CERT-PASSWORD`; Azure GHA values files set `env.otelOauthTokenEndpointUrl` and `env.otelOauthEnabled: "true"` |
-| Modified | `TRUSTSTORE_PASSWORD` source<br>`imageRepository`<br>`env.truststorePath`<br>`environment` default | Read from Kubernetes secret `tls-auth-secret`, must exist in the namespace; `keyvault.truststorePasswordSecretName` retained but unused (Azure GHA, Azure ADO)<br>Non-blank value now overrides `image.repository` in the actual deploy, not only the dry run (AWS, Azure GHA)<br>Example `/etc/secrets/truststore.jks` (Azure ADO)<br>`test` → `dev` (AWS, Azure GHA) |
+| Added | `env.quarantineBucket`; IAM `s3:PutObject` on `<quarantine-bucket>/*` | AWS: chart default `""` (e.g. `dpn-dev-01-dp-consumer-quarantine`), passed as `S3_BUCKET_QUARANTINE`; create the bucket yourself and add the IAM statement to the IRSA role |
+| Added | `env.quarantineStorageAccount`, `env.quarantineContainer` | Azure GHA, Azure ADO: e.g. `dp-consumer-quarantine`; provision before deploy |
+| Added | `IMAGE_REGISTRY`<br>`keyvault.otelOauthClientSecretName`, `KC-SERVICE-CLIENT-SECRET`, `UNIVERSAL-DPN-CERT-PASSWORD` | Config JSON key (Azure GHA)<br>Azure GHA, Azure ADO: list `KC-SERVICE-CLIENT-SECRET` in `keyvault.objects`, alongside `UNIVERSAL-DPN-CERT-PASSWORD`; Azure GHA values files set `env.otelOauthTokenEndpointUrl` and `env.otelOauthEnabled: "true"` |
+| Modified | `TRUSTSTORE_PASSWORD` source<br>`env.truststorePath` | Read from Kubernetes secret `tls-auth-secret`, must exist in the namespace; `keyvault.truststorePasswordSecretName` retained but unused (Azure GHA, Azure ADO)<br>Example `/etc/secrets/truststore.jks` (Azure ADO) |
+| Modified | `imageRepository`<br>`environment` default | Non-blank value now overrides `image.repository` in the actual deploy, not only the dry run (AWS, Azure GHA)<br>`test` → `dev` (AWS, Azure GHA) |
 
 ---
 
@@ -116,8 +139,10 @@ See [Common DPN Configuration](../03-dpn-application-deployment/aws-gha-beta/02-
 
 | Change | Item | Details |
 |--------|------|---------|
-| Added | Outbound firewall hosts (TLS 443)<br>`dpn-gha-shared-*` workflows | `dsm01.dsi(xxx).neso.energy`, `auth.dsm01.dsi(xxx).neso.energy`, `producer.dpn01.dsi(xxx).neso.energy`, `producer-rest01.dpn01.dsi(xxx).neso.energy`, `signin.neso.energy` from the DPN Kubernetes subnet; `ghcr.io/energy-dsi/*`, `github.com/energy-dsi/*` from the node subnet (EKS nodes on AWS, node pool agent VM on Azure ADO, AKS nodes on Azure GHA, `github.com` only); `index.docker.io/*` (Azure GHA) (all three unless stated)<br>AWS, Azure GHA: instances `02`..`N`, input `totalDpnCount` (includes primary); `dpn-gha-shared-certificate-manager-rollback.yaml` (`component`: `certificate-manager` or `vault-https`, `totalDpnCount` minimum `2`); `dpn-gha-shared-certificate-manager-uninstall.yaml` (`component`: `certificate-manager`, `vault-https` or `both`; `confirm: uninstall`) |
-| Modified | Config JSON key `BASE_REGISTRY` / `ACR_NAME` → `IMAGE_REGISTRY`<br>`environment` input default | `ghcr.io/energy-dsi` (was `ghcr.io`) (Azure GHA)<br>`test` → `dev` on CD, rollback and uninstall workflows (AWS, Azure GHA) |
+| Added | Outbound firewall hosts (TLS 443) | `dsm01.dsi(xxx).neso.energy`, `auth.dsm01.dsi(xxx).neso.energy`, `producer.dpn01.dsi(xxx).neso.energy`, `producer-rest01.dpn01.dsi(xxx).neso.energy`, `signin.neso.energy` from the DPN Kubernetes subnet; `ghcr.io/energy-dsi/*`, `github.com/energy-dsi/*` from the node subnet (EKS nodes on AWS, node pool agent VM on Azure ADO, AKS nodes on Azure GHA, `github.com` only); `index.docker.io/*` (Azure GHA) (all three unless stated) |
+| Added | `dpn-gha-shared-*` workflows | AWS, Azure GHA: instances `02`..`N`, input `totalDpnCount` (includes primary); `dpn-gha-shared-certificate-manager-rollback.yaml` (`component`: `certificate-manager` or `vault-https`, `totalDpnCount` minimum `2`); `dpn-gha-shared-certificate-manager-uninstall.yaml` (`component`: `certificate-manager`, `vault-https` or `both`; `confirm: uninstall`) |
+| Modified | Config JSON key `BASE_REGISTRY` / `ACR_NAME` → `IMAGE_REGISTRY` | `ghcr.io/energy-dsi` (was `ghcr.io`) (Azure GHA) |
+| Modified | `environment` input default | `test` → `dev` on CD, rollback and uninstall workflows (AWS, Azure GHA) |
 | Removed | `federator-server` ServiceAccount creation step | `kubectl create serviceaccount federator-server -n ns-dpn-01` (Azure GHA) |
 
 ---
