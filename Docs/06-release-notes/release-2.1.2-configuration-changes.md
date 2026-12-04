@@ -56,7 +56,6 @@ See [Configure DPN Authentication Service](../03-dpn-application-deployment/aws-
 | Added | Pipeline | `dpn-authentication-service/.pipelines/azure-pipelines/cd-pipelines/dpn-keycloak-rollback-cd.yaml` | New pipeline (Azure ADO) |
 | Modified | Workflow | `dpn-authentication-service/.github/workflows/dpn-gha-keycloak-cd.yaml` | `keycloakImageRepository`: `<<your specific value>>/<path>` → `${IMAGE_REGISTRY}/<path>` (AWS, Azure GHA)<br>`postgresImageRepository`: `<<your specific value>>/<path>` → `${IMAGE_REGISTRY}/<path>` (AWS, Azure GHA) |
 | Modified | Helm value | `dpn-authentication-service/charts/keycloak/values.yaml` | `image.tag`: `26.3.2` → `26.8.2-3` |
-| Modified | Helm value | `dpn-authentication-service/charts/keycloak/values/aws/<environment>-<cluster>.yaml` | AWS values files: `dev-dpn01`, `dev-dpn02`, `test-dpn01`, `test-dpn02` → `dev-dpn01` only |
 | Modified | Pipeline | `dpn-authentication-service/.pipelines/azure-pipelines/cd-pipelines/dpn-keycloak-cd.yaml` | `quay.io/keycloak/keycloak:26.3.2` → `26.8.2-3` (Azure ADO) |
 | Modified | Chart template | `dpn-authentication-service/charts/keycloak/templates/keycloak-deployment.yaml` | `JAVA_TOOL_OPTIONS`: unset → `-XX:-UseBASE64Intrinsics` (Keycloak container) |
 
