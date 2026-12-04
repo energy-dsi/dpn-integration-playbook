@@ -57,7 +57,7 @@ See [Configure DPN Authentication Service](../03-dpn-application-deployment/aws-
 |--------|------|---------|
 | Added | `KC_UI_HOST_JAEGER_PROXY`, `KC_UI_HOST_PERSES_PROXY`, `KC_UI_HOST_OPENSEARCH_DASHBOARDS_PROXY` | `configure-keycloak.sh` registers the `oauth2-proxy` hosts (defaults `dpn-oauth2-proxy-jaeger`, `-perses`, `-osd` in `ns-dpn-health-01`) on `dpn-service-client` |
 | Modified | `cloudProvider: aws` | Keep set in AWS values files (chart default `azure`); renders internal NLB annotations on `dpn-keycloak-service-lb`; needs AWS Load Balancer Controller. |
-| Modified | `service.loadBalancer.loadBalancerIP` | Ignored on AWS; keep `""`. |
+| Modified | `service.loadBalancer.loadBalancerIP` | Keep `""`. |
 
 ---
 
